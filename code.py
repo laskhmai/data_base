@@ -1,1 +1,2 @@
-Could you please share the Git repository URL and the target VNet and subnet details for the secondary private endpoint? We will check whether the current Terraform module supports adding an additional private endpoint to the existing Redis instance.
+SELECT MAX(_ingest_date) AS latest_ingest_date
+FROM corporate_information_technology_raw_dev_000.cldcostop.resource_groups;
