@@ -1,2 +1,1 @@
-SELECT MAX(_ingest_date) AS latest_ingest_date
-FROM corporate_information_technology_raw_dev_000.cldcostop.resource_groups;
+Hi Neeraja garu, I have written the code for MongoDB inventory and metrics collection separately and tested it in the Databricks workspace for one organization. Can you please guide me on how to proceed further with this or if there is anything else I need to work on as part of Cloud 3.0?
