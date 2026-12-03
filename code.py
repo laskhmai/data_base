@@ -1,1 +1,1 @@
-Hi Neeraja garu, I have written the code for MongoDB inventory and metrics collection separately and tested it in the Databricks workspace for one organization. Can you please guide me on how to proceed further with this or if there is anything else I need to work on as part of Cloud 3.0?
+Hi, please upgrade the Windows Function App module version from 5.0 to 5.1.0 and pass ignore-app-settings = true in the module block. For now, please run only the Terraform plan and share the results with me. Do not proceed with the apply until we verify the changes.
