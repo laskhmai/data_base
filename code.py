@@ -1,1 +1,5 @@
-This is the test branch, and the link I shared above is the actual branch. Since they need client approval to make changes in the actual branch, they have made the suggested changes in the test branch with the same setup for validation.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
