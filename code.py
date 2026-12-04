@@ -1,3 +1,12 @@
-Thanks Nate. I will ask the user to reference the functionappwindows-id output directly from the module instead of using the data block for diagnostic settings.
+for_each = (
+  var.env == "dev" ? local.npe.windows-functionapp :
+  var.env == "qa" ? local.qa.windows-functionapp :
+  local.prd.windows-functionapp
+)
 
-Regarding the app settings, retaining the existing settings is their main requirement. We suggested upgrading the module and passing ignore-app-settings = true for this reason. Could you please suggest the other approach you mentioned to prevent the app settings from getting removed during deployment?
+
+for_each = (
+  var.env == "dev" ? local.npe.servicebus :
+  var.env == "qa" ? local.qa.servicebus :
+  local.prd.servicebus
+)
