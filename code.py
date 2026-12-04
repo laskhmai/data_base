@@ -1,12 +1,11 @@
-# This workflow runs when there is a pull request on QA branch.
-# Terraform plan will be executed in the QA Terraform Cloud workspace.
-
-name: infra-qa-speculative-build-workflow
+name: infra-qa-apply-workflow
 
 on:
   workflow_dispatch:
 
   pull_request:
+    types:
+      - closed
     branches:
       - QA
     paths:
@@ -15,10 +14,15 @@ on:
       - ".github/workflows/deploy_qa_infra_apply_workflow.yaml"
 
 jobs:
-  Infra-QA-Speculative-Build:
-    if: github.event.pull_request.merged != true
+  Deploy-QA-Infrastructure:
+    if: |
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/QA') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.merged == true)
+
     environment: QA
-    name: QA Terraform Plan Infra Workflow
+    name: QA Terraform Apply Infra Workflow
     runs-on: humana-internal-cld3
 
     env:
@@ -27,10 +31,15 @@ jobs:
       SPN_CLIENT_SECRET: ${{ secrets.SPN_CLIENT_SECRET }}
       SPN_TENANT_ID: ${{ secrets.SPN_TENANT_ID }}
       TF_WORKSPACE_NAME: ${{ vars.TF_WORKSPACE_NAME }}
-      ENV: ${{ vars.ENV }}
+      TF_VAR_env: ${{ vars.ENV }}
 
     steps:
       - uses: actions/checkout@v2
+
+      - name: Validate QA Configuration
+        run: |
+          test "$TF_VAR_env" = "qa"
+          test -n "$TF_WORKSPACE_NAME"
 
       - uses: actions/checkout@v2
         name: Tfc Init Plan Action Checkout
@@ -55,21 +64,15 @@ jobs:
 
       - name: Setup Remote Backend Config
         working-directory: "./infrastructure"
-        env:
-          TF_VAR_env: ${{ vars.ENV }}
         run: |
           cat > config.remote.tfbackend <<EOT
-          # config.remote.tfbackend
           workspaces { name = "$TF_WORKSPACE_NAME" }
           hostname = "app.terraform.io"
           organization = "humanaprd"
           EOT
 
-      - name: TF Init&Plan
+      - name: TFC Init and Plan
         working-directory: "./infrastructure"
-        env:
-          TF_VAR_env: ${{ vars.ENV }}
         run: |
-          cat config.remote.tfbackend
           terraform init -backend-config=config.remote.tfbackend
           terraform plan
