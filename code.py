@@ -1,11 +1,5 @@
-Title: Cloud 3.0 – Review Azure and MongoDB Metrics Collection Code
+I went through the framework and got an idea of the overall flow. As per my understanding, inventory and metrics run independently, and we are using Resource Graph to fetch the resources and Azure Monitor API to collect the metrics.
 
-Description:
-Review the existing Azure and MongoDB metrics collection code and understand the data collection flow for Databricks migration.
+For now, we have sample configurations for VMs and Storage Accounts, and we are saving the output in JSONL files. I also checked the Prefect and Databricks flow.
 
-Acceptance Criteria:
-
-* Review Azure and MongoDB metrics collection scripts.
-* Understand the YAML configurations and API flow.
-* Review the new Azure Collector Framework.
-* Identify required changes for migration.
+Please correct me if I missed anything. Whenever you are free, we can connect and discuss how we can use our existing metrics YAML and integrate it with Databricks tables.
