@@ -1,50 +1,57 @@
-Before we move this modified framework into Databricks,
-please perform a complete review of your backfill changes.
+Yes, please implement all five proposed fixes in the
+Development folder using the existing framework.
 
-Verify the following:
+1. Include granularity_iso in duplicate detection,
+   along with all other required identity fields.
 
-1. Existing daily pipeline behaviour remains unchanged.
+2. Correct partial failure handling, including HTTP
+   401, 403, empty resource discovery and unexpected
+   zero-row responses. Do not incorrectly mark failed
+   or incomplete units as successful.
 
-2. Backfill includes exactly the last 30 completed UTC days
-   and excludes today's incomplete date.
+3. Implement a stable fallback config_id when it is
+   missing. Ensure recovery works correctly across
+   different metrics, aggregations, granularities
+   and dates.
 
-3. Existing Bronze records are preserved.
+4. Add an optional resource_ids parameter for testing
+   a single resource without affecting normal execution.
+   Ensure a single-resource test does not mark the
+   entire service or configuration as completed.
 
-4. Duplicate prevention correctly considers resource_id,
-   metric_name, aggregation, granularity_iso, metric_timestamp
-   and any other required identity fields.
+5. Implement appropriate throttling handling, honor
+   Retry-After and support configurable date-range
+   chunks for historical backfill.
 
-5. Verify duplicate prevention within the incoming batch
-   and against existing Delta records.
+Additional requirements:
 
-6. Verify that partial API failures do not get incorrectly
-   marked as successful.
+- Keep the existing daily pipeline behaviour unchanged.
+- Preserve all existing Bronze records.
+- Ensure rerunning the same backfill does not introduce
+  duplicate records.
+- Consider concurrent writes and explain any remaining
+  limitations.
+- Keep the implementation simple and reusable.
+- Do not change original_code or scheduled jobs.
+- Do not create additional permanent files.
 
-7. Verify that rerunning an interrupted backfill safely
-   resumes missing data.
+For offline functional testing, you may create one
+temporary test file outside the project directory.
+Run the mocked tests and delete that temporary file
+after testing.
 
-8. Check whether duplicate detection could cause driver
-   memory issues.
+Test existing records, missing records, different
+granularities, duplicate incoming rows, API failures,
+interrupted execution, recovery and resource filtering.
 
-9. Check API throttling and execution performance using
-   our observed Databricks counts:
-   PostgreSQL: 746 resources and 19 metric combinations.
-   VM: 1062 resources and 4 metric combinations.
-
-10. Perform offline functional testing using mocked data,
-    including existing records, missing records, duplicate
-    records and partial failures.
-
-11. Confirm whether the proposed smoke test can be limited
-    to one resource, one metric and one completed day.
-
-12. Confirm that the Development copy points to the intended
-    DEV tables and explain all tables that will be written.
-
-Do not modify any files yet.
-Do not create additional files.
 Do not connect to Azure, Synapse or Databricks.
 Do not execute live ingestion.
-Do not commit or push.
+Do not commit or push anything.
 
-Report PASS, FAIL or NOT VERIFIED for each check.
+After completing the changes, provide:
+1. Modified files and line numbers.
+2. Actual mocked test results.
+3. Remaining risks.
+4. Exact Databricks notebook commands for testing
+   one PostgreSQL resource, one metric and one day.
+5. Exact commands for the complete 30-day backfill.
