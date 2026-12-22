@@ -1,64 +1,65 @@
-%sql
-DESCRIBE TABLE
-corporate_information_technology_raw_dev_000.cldcostop.metrics
+We are continuing our Cloud 3.0 Metrics Migration project.
 
+I have added the existing Databricks ingestion framework
+developed by my teammate under the Development folder.
 
+First, read CLAUDE.md and README.md to understand our previous
+Synapse analysis and project requirements.
 
-%sql
-SELECT
-    resource_type,
-    COUNT(*) AS total_rows,
-    COUNT(DISTINCT resource_id) AS total_resources,
-    COUNT(DISTINCT metric_name) AS unique_metrics,
-    MIN(metric_timestamp) AS first_timestamp,
-    MAX(metric_timestamp) AS latest_timestamp,
-    COUNT(DISTINCT TO_DATE(metric_timestamp)) AS days_available
-FROM corporate_information_technology_raw_dev_000.cldcostop.metrics
-GROUP BY resource_type
-ORDER BY total_rows DESC
+Now perform a complete read-only analysis of the existing
+Databricks code under the Development folder.
 
+1. Explain the complete folder structure and the responsibility
+   of each Python file.
 
-%sql
-SELECT
-    resource_type,
-    metric_name,
-    aggregation,
-    granularity_iso,
-    unit,
-    COUNT(*) AS total_rows,
-    COUNT(DISTINCT resource_id) AS resource_count,
-    MIN(metric_timestamp) AS first_timestamp,
-    MAX(metric_timestamp) AS latest_timestamp
-FROM corporate_information_technology_raw_dev_000.cldcostop.metrics
-GROUP BY
-    resource_type,
-    metric_name,
-    aggregation,
-    granularity_iso,
-    unit
-ORDER BY
-    resource_type,
-    metric_name,
-    aggregation
-    
-    
-    
-    %sql
-SELECT
-    TO_DATE(metric_timestamp) AS metric_date,
-    resource_type,
-    COUNT(*) AS total_rows,
-    COUNT(DISTINCT resource_id) AS resources,
-    COUNT(DISTINCT metric_name) AS unique_metrics
-FROM corporate_information_technology_raw_dev_000.cldcostop.metrics
-GROUP BY
-    TO_DATE(metric_timestamp),
-    resource_type
-ORDER BY metric_date DESC, resource_type
-%sql
-SELECT *
-FROM corporate_information_technology_raw_dev_000.cldcostop.metrics_config
-LIMIT 100
+2. Trace the complete execution flow for Azure metrics
+   collection, specifically PostgreSQL and Virtual Machines.
 
+3. Explain how the following components interact:
+   - YAML configuration
+   - metrics_config table
+   - Authentication
+   - Inventory and KQL fallback
+   - Azure Monitor API
+   - Bronze Delta table
+   - Logging and crash recovery
 
+4. Identify exactly where the number of historical days for
+   metrics collection is controlled.
 
+5. Investigate these parameters and whether they are actually
+   used during execution:
+   - back_period_days
+   - collection_window_days
+   - backfill_days
+
+6. We currently have only one day of metrics data in
+   Databricks. We need to collect the last 30 completed days
+   for PostgreSQL and Virtual Machines using the existing
+   framework.
+
+7. Determine whether this can be achieved through an existing
+   configuration change alone. Identify the exact file,
+   line number, current value and required value.
+
+8. Check how rerunning the collector handles duplicates,
+   existing data, overwrite operations and API throttling.
+
+9. Explain how to trigger each service independently from
+   the existing Collector notebook.
+
+10. Compare the existing Databricks metrics framework with
+    our previously documented Synapse implementation.
+
+IMPORTANT:
+- Do not modify any existing code.
+- Do not create any new files, scripts or logs.
+- Do not modify original_code.
+- Do not connect to any database or Azure API.
+- Do not execute the ingestion pipeline.
+- Do not commit or push anything.
+- Do not assume configuration parameters are functional.
+  Verify their actual usage in the source code.
+- Provide your findings in the terminal only.
+- Explain everything in simple English with file names
+  and line numbers.
