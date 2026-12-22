@@ -1,65 +1,29 @@
-We are continuing our Cloud 3.0 Metrics Migration project.
+Our current requirement is a one-time historical backfill
+of the last 30 completed days of metrics for Azure PostgreSQL
+Flexible Servers and Virtual Machines.
 
-I have added the existing Databricks ingestion framework
-developed by my teammate under the Development folder.
+Reuse the existing framework under the Development folder
+and make only the minimum necessary changes.
 
-First, read CLAUDE.md and README.md to understand our previous
-Synapse analysis and project requirements.
-
-Now perform a complete read-only analysis of the existing
-Databricks code under the Development folder.
-
-1. Explain the complete folder structure and the responsibility
-   of each Python file.
-
-2. Trace the complete execution flow for Azure metrics
-   collection, specifically PostgreSQL and Virtual Machines.
-
-3. Explain how the following components interact:
-   - YAML configuration
-   - metrics_config table
-   - Authentication
-   - Inventory and KQL fallback
-   - Azure Monitor API
-   - Bronze Delta table
-   - Logging and crash recovery
-
-4. Identify exactly where the number of historical days for
-   metrics collection is controlled.
-
-5. Investigate these parameters and whether they are actually
-   used during execution:
-   - back_period_days
-   - collection_window_days
-   - backfill_days
-
-6. We currently have only one day of metrics data in
-   Databricks. We need to collect the last 30 completed days
-   for PostgreSQL and Virtual Machines using the existing
-   framework.
-
-7. Determine whether this can be achieved through an existing
-   configuration change alone. Identify the exact file,
-   line number, current value and required value.
-
-8. Check how rerunning the collector handles duplicates,
-   existing data, overwrite operations and API throttling.
-
-9. Explain how to trigger each service independently from
-   the existing Collector notebook.
-
-10. Compare the existing Databricks metrics framework with
-    our previously documented Synapse implementation.
-
-IMPORTANT:
-- Do not modify any existing code.
-- Do not create any new files, scripts or logs.
+Requirements:
+- Load all configured metrics for both services into the
+  existing Bronze metrics table.
+- Preserve existing records and prevent duplicates.
+- If data already exists, insert only missing data points.
+- Preserve existing aggregations and granularities.
+- Make the backfill days configurable, initially 30.
+- Reuse existing authentication, inventory, KQL fallback
+  and Azure Monitor API functionality.
+- Do not change Neeraja's existing scheduled pipeline.
+- Do not create unnecessary scripts or files.
 - Do not modify original_code.
-- Do not connect to any database or Azure API.
-- Do not execute the ingestion pipeline.
-- Do not commit or push anything.
-- Do not assume configuration parameters are functional.
-  Verify their actual usage in the source code.
-- Provide your findings in the terminal only.
-- Explain everything in simple English with file names
-  and line numbers.
+- Silver aggregation is out of scope for now.
+
+Implement the changes only in the Development folder.
+
+Once completed, explain exactly which files and lines
+were modified and how to manually run the backfill
+from my personal Databricks notebook.
+
+Do not execute any ingestion, connect to Azure or
+Databricks, commit or push anything.
