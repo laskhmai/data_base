@@ -1,34 +1,41 @@
-# Cell 9 - Resource count validation
+Before implementing any changes, I want to understand
+the complete existing inventory and metrics data flow.
 
-display(spark.sql("""
-SELECT
-    LOWER(resource_type) AS resource_type,
+Please trace the actual code and explain:
 
-    COUNT(*) AS total_rows,
+1. How is Azure inventory collected using Azure
+   Resource Graph and KQL?
 
-    COUNT(DISTINCT LOWER(TRIM(resource_id)))
-        AS unique_resources,
+2. Which Bronze table receives inventory data?
 
-    COUNT(DISTINCT CASE
-        WHEN LOWER(CAST(is_deleted AS STRING)) = 'false'
-        THEN LOWER(TRIM(resource_id))
-    END) AS active_resources,
+3. How is the Silver resources table populated?
+   Is it populated by our existing inventory framework
+   or another upstream pipeline?
 
-    COUNT(DISTINCT CASE
-        WHEN LOWER(CAST(is_deleted AS STRING)) = 'true'
-        THEN LOWER(TRIM(resource_id))
-    END) AS deleted_resources,
+4. How does the metrics collector read Silver resources?
 
-    COUNT(CASE
-        WHEN is_deleted IS NULL THEN 1
-    END) AS unknown_status_rows
+5. Under exactly what conditions does the metrics
+   collector use KQL fallback?
 
-FROM corporate_information_technology_staging_dev_000.cldcostop.resources
+6. If Silver contains only partial resources, does the
+   framework compare against KQL or use only Silver?
 
-WHERE LOWER(resource_type) IN (
-    'microsoft.compute/virtualmachines',
-    'microsoft.dbforpostgresql/flexibleservers'
-)
+7. Our actual DEV Silver table contains resource_id,
+   resource_name, resource_type, resource_group_name
+   and is_deleted (boolean).
 
-GROUP BY LOWER(resource_type)
-"""))
+   It does not contain id, name, type or _ingest_date.
+
+   Explain exactly how these columns are mapped before
+   calling Azure Monitor API.
+
+8. Explain why our execution successfully loaded
+   32,639 Silver VM rows but failed to match an exact
+   resource_id that exists in Silver.
+
+Trace the actual functions with filenames and line
+numbers from inventory collection to metrics ingestion.
+
+Explain in simple language.
+
+Review only. Do not modify any files or execute ingestion.
