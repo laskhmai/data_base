@@ -1,36 +1,25 @@
-import inspect
-import os
-from core import pipeline
+# Cell 4 - Identify an existing VM for testing
 
-cfg = pipeline._load_config(
-    os.path.join(repo, "configs", "azure.yaml"),
-    collector="inventory",
-    runtime="databricks"
-)
+vm_df = spark.sql("""
+SELECT
+    resource_id,
+    resource_name,
+    metric_name,
+    aggregation,
+    granularity_iso,
+    COUNT(*) AS total_rows
+FROM corporate_information_technology_raw_dev_000.cldcostop.metrics
+WHERE LOWER(resource_type) = 'microsoft.compute/virtualmachines'
+AND LOWER(metric_name) = 'percentage cpu'
+AND resource_id IS NOT NULL
+GROUP BY
+    resource_id,
+    resource_name,
+    metric_name,
+    aggregation,
+    granularity_iso
+ORDER BY total_rows DESC
+LIMIT 10
+""")
 
-metrics_table = pipeline._table_name(cfg, "metrics")
-log_table = pipeline._table_name(cfg, "metrics_log")
-
-print("Pipeline path:", pipeline.__file__)
-print("Metrics destination:", metrics_table)
-print("Log destination:", log_table)
-print("Backfill days:",
-      cfg["metrics_collection"]["backfill_days"])
-
-params = inspect.signature(pipeline.run).parameters
-
-print("Backfill supported:", "backfill" in params)
-print("Resource filter supported:", "resource_ids" in params)
-
-CAT = "corporate_information_technology_raw_dev_000.cldcostop"
-
-assert os.path.realpath(pipeline.__file__) == os.path.realpath(
-    os.path.join(repo, "core", "pipeline.py")
-), "Wrong repository loaded"
-
-assert metrics_table == f"{CAT}.metrics_2"
-assert log_table == f"{CAT}.pipeline_run_log_metrics_test"
-assert "backfill" in params
-assert "resource_ids" in params
-
-print("Configuration validation successful")
+display(vm_df)
