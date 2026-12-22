@@ -1,50 +1,28 @@
-# Cell 5 - Three-day backfill for one VM
+# Cell 6 - Check whether selected VM exists in Silver
 
-from core import pipeline
-from datetime import datetime, timezone, timedelta
-import os
+from pyspark.sql import functions as F
 
-# Select one VM from Cell 4
-RID = vm_df.first()["resource_id"]
+silver_table = cfg["metrics_collection"]["silver_resources_table"]
 
-# Calculate the last three completed UTC days
-today = datetime.now(timezone.utc).date()
-start_date = today - timedelta(days=3)
-end_date = today - timedelta(days=1)
+print("Silver table:", silver_table)
 
-# Recheck test table destinations before writing
-cfg = pipeline._load_config(
-    os.path.join(repo, "configs", "azure.yaml"),
-    collector="inventory",
-    runtime="databricks"
-)
+silver_df = spark.table(silver_table)
 
-CAT = "corporate_information_technology_raw_dev_000.cldcostop"
+print("Available columns:", silver_df.columns)
 
-assert pipeline._table_name(cfg, "metrics") == f"{CAT}.metrics_2"
-assert pipeline._table_name(cfg, "metrics_log") == f"{CAT}.pipeline_run_log_metrics_test"
-assert spark.catalog.tableExists(f"{CAT}.metrics_2")
-assert spark.catalog.tableExists(f"{CAT}.pipeline_run_log_metrics_test")
-assert RID and RID.strip()
+if "resource_id" in silver_df.columns:
 
-print("Test destinations verified")
-print("Start date:", start_date)
-print("End date:", end_date)
-print("Metric: Percentage CPU")
-print("Resource count: 1")
+    exact_match = silver_df.filter(
+        F.col("resource_id") == RID
+    ).count()
 
-# Execute backfill
-summary = pipeline.run(
-    provider="azure",
-    collector="metrics",
-    runtime="databricks",
-    service_type="Microsoft.Compute/virtualMachines",
-    backfill=True,
-    backfill_start=str(start_date),
-    backfill_end=str(end_date),
-    metric_names=["Percentage CPU"],
-    resource_ids=[RID],
-    output_dir="/tmp/cldcost_backfill"
-)
+    normalized_match = silver_df.filter(
+        F.lower(F.trim(F.col("resource_id"))) ==
+        RID.strip().lower()
+    ).count()
 
-print("Backfill summary:", summary)
+    print("Exact matches:", exact_match)
+    print("Case-insensitive matches:", normalized_match)
+
+else:
+    print("Resource ID column needs verification")
