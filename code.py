@@ -1,28 +1,19 @@
-# Cell 6 - Check whether selected VM exists in Silver
+# Cell 7 - Investigate selected VM status
 
 from pyspark.sql import functions as F
 
-silver_table = cfg["metrics_collection"]["silver_resources_table"]
+selected_vm = silver_df.filter(
+    F.col("resource_id") == RID
+)
 
-print("Silver table:", silver_table)
-
-silver_df = spark.table(silver_table)
-
-print("Available columns:", silver_df.columns)
-
-if "resource_id" in silver_df.columns:
-
-    exact_match = silver_df.filter(
-        F.col("resource_id") == RID
-    ).count()
-
-    normalized_match = silver_df.filter(
-        F.lower(F.trim(F.col("resource_id"))) ==
-        RID.strip().lower()
-    ).count()
-
-    print("Exact matches:", exact_match)
-    print("Case-insensitive matches:", normalized_match)
-
-else:
-    print("Resource ID column needs verification")
+display(
+    selected_vm.select(
+        "resource_name",
+        "resource_type",
+        "is_deleted",
+        "first_seen_est",
+        "verified_est",
+        "location",
+        "subscription_name"
+    )
+)
