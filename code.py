@@ -1,29 +1,50 @@
-Our current requirement is a one-time historical backfill
-of the last 30 completed days of metrics for Azure PostgreSQL
-Flexible Servers and Virtual Machines.
+Before we move this modified framework into Databricks,
+please perform a complete review of your backfill changes.
 
-Reuse the existing framework under the Development folder
-and make only the minimum necessary changes.
+Verify the following:
 
-Requirements:
-- Load all configured metrics for both services into the
-  existing Bronze metrics table.
-- Preserve existing records and prevent duplicates.
-- If data already exists, insert only missing data points.
-- Preserve existing aggregations and granularities.
-- Make the backfill days configurable, initially 30.
-- Reuse existing authentication, inventory, KQL fallback
-  and Azure Monitor API functionality.
-- Do not change Neeraja's existing scheduled pipeline.
-- Do not create unnecessary scripts or files.
-- Do not modify original_code.
-- Silver aggregation is out of scope for now.
+1. Existing daily pipeline behaviour remains unchanged.
 
-Implement the changes only in the Development folder.
+2. Backfill includes exactly the last 30 completed UTC days
+   and excludes today's incomplete date.
 
-Once completed, explain exactly which files and lines
-were modified and how to manually run the backfill
-from my personal Databricks notebook.
+3. Existing Bronze records are preserved.
 
-Do not execute any ingestion, connect to Azure or
-Databricks, commit or push anything.
+4. Duplicate prevention correctly considers resource_id,
+   metric_name, aggregation, granularity_iso, metric_timestamp
+   and any other required identity fields.
+
+5. Verify duplicate prevention within the incoming batch
+   and against existing Delta records.
+
+6. Verify that partial API failures do not get incorrectly
+   marked as successful.
+
+7. Verify that rerunning an interrupted backfill safely
+   resumes missing data.
+
+8. Check whether duplicate detection could cause driver
+   memory issues.
+
+9. Check API throttling and execution performance using
+   our observed Databricks counts:
+   PostgreSQL: 746 resources and 19 metric combinations.
+   VM: 1062 resources and 4 metric combinations.
+
+10. Perform offline functional testing using mocked data,
+    including existing records, missing records, duplicate
+    records and partial failures.
+
+11. Confirm whether the proposed smoke test can be limited
+    to one resource, one metric and one completed day.
+
+12. Confirm that the Development copy points to the intended
+    DEV tables and explain all tables that will be written.
+
+Do not modify any files yet.
+Do not create additional files.
+Do not connect to Azure, Synapse or Databricks.
+Do not execute live ingestion.
+Do not commit or push.
+
+Report PASS, FAIL or NOT VERIFIED for each check.
