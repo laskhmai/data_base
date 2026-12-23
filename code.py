@@ -1,48 +1,77 @@
-# Cell 10 - PostgreSQL controlled backfill
+# Cell 11 - Combined Bronze data validation
 
-import os
-from core import pipeline
-from core.pipeline import run
+from pyspark.sql import functions as F
 
-# Load the latest configuration
-cfg = pipeline._load_config(
-    os.path.join(repo, "configs", "azure.yaml"),
-    collector="inventory",
-    runtime="databricks"
+# Read only our test metrics table
+test_df = spark.table(f"{CAT}.metrics_2")
+
+# Select the two tested resources and their CPU metrics
+validation_df = (
+    test_df
+    .filter(
+        (
+            (F.lower("resource_id") == RID.lower()) &
+            (F.lower("metric_name") == "percentage cpu")
+        ) |
+        (
+            (F.lower("resource_id") == PG_RID.lower()) &
+            (F.lower("metric_name") == "cpu_percent")
+        )
+    )
+    .filter(
+        F.col("_metric_date").between(
+            "2026-12-20", "2026-12-22"
+        )
+    )
 )
 
-CAT = "corporate_information_technology_raw_dev_000.cldcostop"
+# Combined record count
+print("Total records:", validation_df.count())
 
-# Verify test destinations
-assert pipeline._table_name(
-    cfg, "metrics"
-) == f"{CAT}.metrics_2"
-
-assert pipeline._table_name(
-    cfg, "metrics_log"
-) == f"{CAT}.pipeline_run_log_metrics_test"
-
-# PostgreSQL service type
-PG_SERVICE = "Microsoft.DBforPostgreSQL/flexibleServers"
-
-# Validate selected PostgreSQL resource
-assert PG_RID.lower() in pg_map
-assert "/providers/microsoft.dbforpostgresql/flexibleservers/" in PG_RID.lower()
-
-print("Selected PostgreSQL server:", PG_RID.split("/")[-1])
-print("Test destinations verified")
-
-# Execute historical backfill
-pg_result = run(
-    "azure",
-    "metrics",
-    service_type=PG_SERVICE,
-    backfill=True,
-    backfill_start="2026-12-20",
-    backfill_end="2026-12-22",
-    metric_names=["cpu_percent"],
-    resource_ids=[PG_RID],
-    output_dir="/tmp/cldcost_backfill"
+# Service-level summary
+display(
+    validation_df.groupBy("metric_name")
+    .agg(
+        F.count("*").alias("total_records"),
+        F.countDistinct("_metric_date").alias("total_days"),
+        F.countDistinct("aggregation").alias("aggregations")
+    )
 )
 
-print("PostgreSQL backfill result:", pg_result)
+# Daily data quality validation
+daily_summary = (
+    validation_df.groupBy(
+        "_metric_date",
+        "metric_name",
+        "aggregation",
+        "granularity_iso"
+    )
+    .agg(
+        F.count("*").alias("total_records"),
+        F.countDistinct("metric_timestamp")
+          .alias("unique_timestamps"),
+        F.count(
+            F.when(F.col("metric_value").isNull(), 1)
+        ).alias("null_values"),
+        F.min("metric_value").alias("min_value"),
+        F.max("metric_value").alias("max_value")
+    )
+    .orderBy("metric_name", "_metric_date", "aggregation")
+)
+
+display(daily_summary)
+
+# Duplicate validation
+duplicate_df = (
+    validation_df.groupBy(
+        F.lower("resource_id").alias("rid"),
+        "metric_name",
+        "aggregation",
+        "granularity_iso",
+        "metric_timestamp"
+    )
+    .count()
+    .filter(F.col("count") > 1)
+)
+
+print("Duplicate groups:", duplicate_df.count())
