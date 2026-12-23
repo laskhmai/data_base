@@ -1,4 +1,4 @@
-# Cell 13 - All active VM metrics backfill
+# Cell 14 - All active PostgreSQL metrics backfill
 
 import os
 from core import pipeline
@@ -25,48 +25,53 @@ assert pipeline._table_name(
 
 print("Test destinations verified")
 
-# Step 3 - Load active metrics configurations
-active_config = (
+# Step 3 - Load active PostgreSQL configurations
+pg_config = (
     spark.table(f"{CAT}.metrics_config")
     .filter(F.lower("source_cloud") == "azure")
-    .filter(F.lower("service_type").isin("vm", "postgresql"))
+    .filter(F.lower("service_type") == "postgresql")
     .filter(F.col("is_active") == True)
 )
 
-# Step 4 - Select active VM metrics dynamically
-vm_metric_names = [
+# Step 4 - Get metric names dynamically
+pg_metric_names = [
     row["metric_name"]
-    for row in active_config
-    .filter(F.lower("service_type") == "vm")
+    for row in pg_config
     .select("metric_name")
     .distinct()
     .collect()
 ]
 
-assert vm_metric_names, "No active VM metrics found"
+assert pg_metric_names, "No active PostgreSQL metrics found"
 
-# Step 5 - Reuse previously verified VM
-VM = "Microsoft.Compute/virtualMachines"
+# Step 5 - Validate selected PostgreSQL server
+PG_SERVICE = "Microsoft.DBforPostgreSQL/flexibleServers"
 
-assert RID.lower() == VERIFIED_RID.lower()
-assert "/providers/microsoft.compute/virtualmachines/" in RID.lower()
+assert PG_RID.lower() in pg_map
 
-print("Selected VM:", RID.split("/")[-1])
-print("Active VM metrics:", vm_metric_names)
+assert (
+    "/providers/microsoft.dbforpostgresql/flexibleservers/"
+    in PG_RID.lower()
+)
+
+print("Selected PostgreSQL server:", PG_RID.split("/")[-1])
+print("Active metric names:", pg_metric_names)
+print("Total metric names:", len(pg_metric_names))
+print("Total active configurations:", pg_config.count())
 print("Backfill dates: 2026-12-20 to 2026-12-22")
 
-# Step 6 - Execute all active VM metrics
-vm_all_result = run(
+# Step 6 - Execute PostgreSQL backfill
+pg_all_result = run(
     "azure",
     "metrics",
-    service_type=VM,
+    service_type=PG_SERVICE,
     backfill=True,
     backfill_start="2026-12-20",
     backfill_end="2026-12-22",
-    metric_names=vm_metric_names,
-    resource_ids=[RID],
+    metric_names=pg_metric_names,
+    resource_ids=[PG_RID],
     output_dir="/tmp/cldcost_backfill"
 )
 
-# Step 7 - Display execution results
-print("VM all metrics result:", vm_all_result)
+# Step 7 - Display results
+print("PostgreSQL all metrics result:", pg_all_result)
