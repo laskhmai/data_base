@@ -1,75 +1,52 @@
-# Cell 4 - KQL Resource Discovery Validation
+We have completed the live KQL resource discovery
+validation in Databricks.
 
-import os
-from core import pipeline
-from collectors.azure.metrics import bronze
+Results:
+- Subscriptions: 196
+- VM discovery: 4,972
+- PostgreSQL discovery: 840
+- Duplicate IDs: 0
+- Missing IDs: 0
 
-# Verify personal development folder
-assert os.path.realpath(bronze.__file__) == os.path.realpath(
-    os.path.join(repo, "collectors", "azure", "metrics", "bronze.py")
-)
+Silver inventory results:
+- Active VMs: 6,609
+- Active PostgreSQL: 840
 
-assert os.path.realpath(pipeline.__file__) == os.path.realpath(
-    os.path.join(repo, "core", "pipeline.py")
-)
+We use the same service principal for resource discovery.
 
-# Load configuration
-cfg = pipeline._load_config(
-    os.path.join(repo, "configs", "azure.yaml"),
-    collector="inventory",
-    runtime="databricks"
-)
+Before modifying any code, I want to investigate
+the VM count difference of 1,637.
 
-# Verify test destinations
-CAT = "corporate_information_technology_raw_dev_000.cldcostop"
+Please review the exact KQL query currently used by
+the modified backfill implementation.
 
-assert pipeline._table_name(cfg, "metrics") == f"{CAT}.metrics_2"
+Provide a read-only Databricks Python notebook cell
+that reuses our existing authentication and subscription
+discovery and performs the following checks:
 
-assert pipeline._table_name(cfg, "metrics_log") == (
-    f"{CAT}.pipeline_run_log_metrics_test"
-)
+1. Count all Virtual Machines using only the resource
+   type filter, without provisioning-state exclusions.
 
-print("Test destinations verified")
+2. Count Virtual Machines using the existing backfill
+   KQL filters.
 
-# Authentication
-tp = pipeline._get_token_provider(
-    "azure", cfg, "databricks", None
-)
+3. Group VM counts by provisioning state, including
+   null or missing provisioning states.
 
-mcfg = bronze._build_metrics_cfg(cfg)
+4. Show the number excluded by each filter.
 
-# Resource types
-SERVICES = {
-    "VM": "microsoft.compute/virtualmachines",
-    "PostgreSQL": "microsoft.dbforpostgresql/flexibleservers"
-}
+5. Compare subscription-level VM counts using the
+   same subscription scope.
 
-collector = bronze.AzureMetricsCollector()
+6. Verify whether any additional implicit filters
+   are applied during resource discovery.
 
-found = {}
+Use proper subscription batching and pagination
+where required.
 
-for label, rtype in SERVICES.items():
+Do not hardcode resource counts.
+Do not modify any framework files.
+Do not call Azure Monitor metrics APIs.
+Do not write anything to Delta tables.
 
-    print(f"\n===== {label} Discovery =====")
-
-    resources = collector._backfill_resources(
-        cfg, tp.get_token, mcfg, rtype
-    )
-
-    ids = [
-        (r.get("id") or "").strip().lower()
-        for r in resources
-    ]
-
-    print("Total discovered:", len(resources))
-    print("Unique resource IDs:", len(set(ids)))
-    print("Duplicate IDs:", len(ids) - len(set(ids)))
-    print("Missing IDs:", ids.count(""))
-
-    assert resources, "No resources discovered"
-    assert "" not in ids, "Missing resource IDs"
-    assert len(ids) == len(set(ids)), "Duplicate IDs found"
-
-    found[label] = resources
-
-print("\nDiscovery validation completed")
+Provide only read-only diagnostic notebook code.
