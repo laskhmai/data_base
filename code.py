@@ -1,109 +1,71 @@
-# Cell 20 - Verify actual Azure VM creation date
-# Read-only operation
+We have confirmed an important optimization opportunity
+during our controlled 30-day historical backfill testing.
 
-import os
-import requests
-from datetime import datetime, timezone
-from core import pipeline
+Actual test results:
 
-# Step 1 - Load existing configuration
+Requested backfill:
+2026-11-23 through 2026-12-22
 
-cfg = pipeline._load_config(
-    os.path.join(repo, "configs", "azure.yaml"),
-    collector="inventory",
-    runtime="databricks"
-)
+Selected VM creation timestamp:
+2026-12-17T23:29:36 UTC
 
-# Step 2 - Reuse existing authentication
+First available Azure metric:
+2026-12-17T23:30:00 UTC
 
-tp = pipeline._get_token_provider(
-    "azure",
-    cfg,
-    "databricks",
-    None
-)
+Total configuration-day units: 120
+Partial units: 96
+Test units: 24
+Total available records: 5784
+Duplicate groups: 0
+Null values: 0
 
-# Step 3 - Verify selected VM
+All 96 partial units correspond to dates before
+the VM was created.
 
-vm_resource_id = VERIFIED_RID.strip()
+Please include the following in your ongoing
+performance analysis:
 
-assert vm_resource_id.lower().startswith("/subscriptions/")
-assert "/providers/microsoft.compute/virtualmachines/" in (
-    vm_resource_id.lower()
-)
+1. Investigate retrieving resource creation timestamps
+   through existing Azure Resource Graph discovery
+   for both Virtual Machines and PostgreSQL Flexible
+   Servers.
 
-print("Selected VM:", vm_resource_id.split("/")[-1])
+2. Verify the appropriate creation timestamp property
+   separately for each resource type.
 
-# Step 4 - Retrieve Azure VM metadata
+3. Avoid additional per-resource ARM API requests
+   wherever possible.
 
-def get_vm_metadata(resource_id):
+4. Design resource-level historical eligibility using:
 
-    token = tp.get_token()
+   effective_start_date =
+       max(requested_start_date, resource_creation_date)
 
-    if hasattr(token, "token"):
-        token = token.token
+5. Skip dates before verified resource creation.
 
-    response = requests.get(
-        f"https://management.azure.com{resource_id}",
-        params={"api-version": "2025-04-01"},
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json"
-        },
-        timeout=60
-    )
+6. Preserve collection for the resource creation day,
+   including partial-day metrics.
 
-    print("Azure response status:", response.status_code)
+7. If creation metadata is unavailable, retain the
+   full requested historical window.
 
-    response.raise_for_status()
+8. Account for resource deletion and recreation
+   under the same resource ID.
 
-    return response.json()
+9. Preserve genuine API failures, authentication
+   failures and unexpected missing-data detection.
 
-vm_metadata = get_vm_metadata(vm_resource_id)
+10. Do not classify every empty response as successful.
 
-# Step 5 - Extract creation information
+11. Ensure one resource's historical availability
+    does not incorrectly determine the status of
+    an entire multi-resource batch.
 
-properties = vm_metadata.get("properties", {})
+12. Preserve existing duplicate prevention,
+    restartability and daily collection behavior.
 
-created_time = properties.get("timeCreated")
+13. Estimate performance improvements and identify
+    necessary unit tests.
 
-print("VM name:", vm_metadata.get("name"))
-print("Location:", vm_metadata.get("location"))
-print("Creation timestamp:", created_time)
-print("Provisioning state:", properties.get("provisioningState"))
-
-# Step 6 - Compare creation and first metric timestamps
-
-if created_time:
-
-    created_dt = datetime.fromisoformat(
-        created_time.replace("Z", "+00:00")
-    ).astimezone(timezone.utc)
-
-    first_metric = datetime.fromisoformat(
-        "2026-12-17T23:30:00+00:00"
-    )
-
-    difference_minutes = (
-        first_metric - created_dt
-    ).total_seconds() / 60
-
-    print("VM creation UTC:", created_dt)
-    print("First metric UTC:", first_metric)
-
-    print(
-        "Difference in minutes:",
-        round(difference_minutes, 2)
-    )
-
-    if created_dt.date() == first_metric.date():
-        print("VM creation and first metric are on the same date")
-    elif created_dt < first_metric:
-        print("VM existed before first available metric")
-    else:
-        print("Review VM identity and timestamp alignment")
-
-else:
-    print("Creation timestamp unavailable")
-
-print("Read-only verification completed")
+Do not modify any files yet.
+Provide findings and proposed changes first.
