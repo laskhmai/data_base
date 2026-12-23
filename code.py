@@ -1,176 +1,161 @@
-# Cell 15 - Complete VM and PostgreSQL validation
+# Cell 16 - Estimate 30-day backfill volume
 
+import os
+from datetime import datetime, timedelta, timezone
 from pyspark.sql import functions as F
+from core import pipeline
+from collectors.azure.metrics import bronze
 
-CAT = "corporate_information_technology_raw_dev_000.cldcostop"
-
-# Step 1 - Read test metrics table
-all_metrics_df = (
-    spark.table(f"{CAT}.metrics_2")
-    .filter(
-        F.lower("resource_id").isin(
-            VERIFIED_RID.lower(),
-            PG_RID.lower()
-        )
-    )
-    .filter(
-        F.col("_metric_date").between(
-            "2026-12-20", "2026-12-22"
-        )
-    )
-    .withColumn(
-        "service",
-        F.when(
-            F.lower("resource_id") == VERIFIED_RID.lower(),
-            "VM"
-        ).otherwise("PostgreSQL")
-    )
+# Step 1 - Load configuration
+cfg = pipeline._load_config(
+    os.path.join(repo, "configs", "azure.yaml"),
+    collector="inventory",
+    runtime="databricks"
 )
 
-# Step 2 - Total record count
-print("Total records:", all_metrics_df.count())
+# Step 2 - Calculate last 30 completed UTC days
+end_date = datetime.now(timezone.utc).date() - timedelta(days=1)
+start_date = end_date - timedelta(days=29)
 
-# Step 3 - Service-level summary
-service_summary = (
-    all_metrics_df.groupBy("service")
-    .agg(
-        F.count("*").alias("total_records"),
-        F.countDistinct("metric_name").alias("unique_metrics"),
-        F.countDistinct("config_id").alias("configurations"),
-        F.countDistinct("_metric_date").alias("total_days"),
-        F.min("_metric_date").alias("first_date"),
-        F.max("_metric_date").alias("last_date")
-    )
-)
+total_days = (end_date - start_date).days + 1
 
-display(service_summary)
+print("Backfill start:", start_date)
+print("Backfill end:", end_date)
+print("Total days:", total_days)
 
-# Step 4 - Granularity-level summary
-granularity_summary = (
-    all_metrics_df.groupBy(
-        "service",
-        "granularity_iso"
-    )
-    .agg(
-        F.count("*").alias("total_records"),
-        F.countDistinct("config_id").alias("configurations")
-    )
-    .orderBy("service", "granularity_iso")
-)
-
-display(granularity_summary)
-
-# Step 5 - Build expected configuration and date combinations
-expected_configs = (
+# Step 3 - Read active metric configurations
+estimate_config = (
     spark.table(f"{CAT}.metrics_config")
     .filter(F.lower("source_cloud") == "azure")
-    .filter(F.lower("service_type").isin("vm", "postgresql"))
     .filter(F.col("is_active") == True)
-    .select(
-        F.when(
-            F.lower("service_type") == "vm", "VM"
-        ).otherwise("PostgreSQL").alias("service"),
-        "config_id",
-        "metric_name",
-        "aggregation",
-        "granularity_iso"
+    .filter(
+        F.lower("service_type").isin("vm", "postgresql")
     )
 )
 
-dates_df = spark.sql("""
-    SELECT CAST(explode_date AS STRING) AS _metric_date
-    FROM (
-        SELECT explode(
-            sequence(DATE '2026-12-20', DATE '2026-12-22')
-        ) AS explode_date
-    )
-""")
-
-expected_df = (
-    expected_configs.crossJoin(dates_df)
-    .withColumn(
-        "expected_records",
-        F.when(F.col("granularity_iso") == "PT5M", 288)
-         .when(F.col("granularity_iso") == "PT30M", 48)
-         .when(F.col("granularity_iso") == "PT1H", 24)
-    )
+# Step 4 - Initialize Azure resource discovery
+tp = pipeline._get_token_provider(
+    "azure",
+    cfg,
+    "databricks",
+    None
 )
 
-# Step 6 - Actual data quality checks
-keys = [
-    "service",
-    "config_id",
-    "metric_name",
-    "aggregation",
-    "granularity_iso",
-    "_metric_date"
-]
+mcfg = bronze._build_metrics_cfg(cfg)
 
-actual_df = (
-    all_metrics_df.groupBy(*keys)
-    .agg(
-        F.count("*").alias("actual_records"),
-        F.countDistinct("metric_timestamp")
-         .alias("unique_timestamps"),
-        F.count(
-            F.when(F.col("metric_value").isNull(), 1)
-        ).alias("null_values")
+collector = bronze.AzureMetricsCollector()
+
+services = {
+    "vm": "microsoft.compute/virtualmachines",
+    "postgresql": "microsoft.dbforpostgresql/flexibleservers"
+}
+
+# Step 5 - Data points per day
+points_per_day = {
+    "PT1M": 1440,
+    "PT5M": 288,
+    "PT15M": 96,
+    "PT30M": 48,
+    "PT1H": 24,
+    "P1D": 1
+}
+
+estimate_results = []
+
+# Step 6 - Calculate estimated volume
+for service, resource_type in services.items():
+
+    print(f"\nDiscovering {service} resources...")
+
+    resources = collector._backfill_resources(
+        cfg,
+        tp.get_token,
+        mcfg,
+        resource_type
     )
-)
 
-# Step 7 - Compare expected and actual records
-quality_df = (
-    expected_df.join(actual_df, keys, "full")
-    .withColumn(
-        "validation_status",
-        F.when(
-            F.col("actual_records").isNull(), "MISSING"
+    resource_count = len(resources)
+
+    configs = (
+        estimate_config
+        .filter(F.lower("service_type") == service)
+        .select(
+            "config_id",
+            "metric_name",
+            "aggregation",
+            "granularity_iso"
         )
-        .when(
-            F.col("expected_records").isNull(), "REVIEW"
+        .collect()
+    )
+
+    assert configs, f"No active configs found for {service}"
+
+    daily_records_per_resource = 0
+
+    for row in configs:
+
+        granularity = row["granularity_iso"]
+
+        assert granularity in points_per_day, (
+            f"Unsupported granularity: {granularity}"
         )
-        .when(
-            (F.col("actual_records") == F.col("expected_records")) &
-            (F.col("unique_timestamps") == F.col("expected_records")) &
-            (F.col("null_values") == 0),
-            "PASS"
-        )
-        .otherwise("REVIEW")
+
+        daily_records_per_resource += points_per_day[
+            granularity
+        ]
+
+    estimated_daily_records = (
+        resource_count * daily_records_per_resource
     )
-)
 
-display(
-    quality_df.groupBy("service", "validation_status")
-    .count()
-)
-
-# Show only missing or unexpected results
-display(
-    quality_df.filter(
-        F.col("validation_status") != "PASS"
+    estimated_total_records = (
+        estimated_daily_records * total_days
     )
-)
 
-# Step 8 - Duplicate validation
-duplicates_df = (
-    all_metrics_df.groupBy(
-        F.lower("resource_id").alias("rid"),
-        "metric_name",
-        "aggregation",
-        "granularity_iso",
-        "metric_timestamp"
+    resource_config_days = (
+        resource_count * len(configs) * total_days
     )
-    .count()
-    .filter(F.col("count") > 1)
+
+    estimate_results.append((
+        service,
+        resource_count,
+        len(configs),
+        len(set(r["metric_name"] for r in configs)),
+        daily_records_per_resource,
+        estimated_daily_records,
+        estimated_total_records,
+        resource_config_days
+    ))
+
+# Step 7 - Display estimates
+estimate_df = spark.createDataFrame(
+    estimate_results,
+    [
+        "service_type",
+        "resource_count",
+        "active_configurations",
+        "unique_metrics",
+        "daily_records_per_resource",
+        "estimated_daily_records",
+        "estimated_30day_records",
+        "resource_config_days"
+    ]
 )
 
-print("Duplicate groups:", duplicates_df.count())
+display(estimate_df)
 
-print(
-    "Total null metric values:",
-    all_metrics_df.filter(
-        F.col("metric_value").isNull()
-    ).count()
-)
+# Step 8 - Display combined volume
+total_records = sum(row[6] for row in estimate_results)
 
-print("Validation completed")
+total_work_units = sum(row[7] for row in estimate_results)
+
+print("\n========== BACKFILL ESTIMATE ==========")
+
+print("Start date:", start_date)
+print("End date:", end_date)
+print("Total days:", total_days)
+
+print(f"Estimated records: {total_records:,}")
+print(f"Resource-config-days: {total_work_units:,}")
+
+print("Estimation completed. No metrics written.")
