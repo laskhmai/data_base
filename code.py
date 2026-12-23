@@ -1,37 +1,24 @@
-# Cell 8 - Idempotency validation
+from pyspark.sql import functions as F
 
-from core.pipeline import run
-
-# Verify test destinations
-assert pipeline._table_name(
-    cfg, "metrics"
-) == f"{CAT}.metrics_2"
-
-assert pipeline._table_name(
-    cfg, "metrics_log"
-) == f"{CAT}.pipeline_run_log_metrics_test"
-
-# Use the same VM
-assert RID.lower() == VERIFIED_RID.lower()
-
-print("Selected VM:", RID.split("/")[-1])
-
-# Record count before rerun
-before_count = df.count()
-
-print("Records before rerun:", before_count)
-
-# Rerun the same historical dates
-rerun_result = run(
-    "azure",
-    "metrics",
-    service_type=VM,
-    backfill=True,
-    backfill_start="2026-12-20",
-    backfill_end="2026-12-22",
-    metric_names=["Percentage CPU"],
-    resource_ids=[RID],
-    output_dir="/tmp/cldcost_backfill"
+pg_metrics = (
+    spark.table(f"{CAT}.metrics")
+    .filter(
+        F.lower("resource_id").contains(
+            "/providers/microsoft.dbforpostgresql/flexibleservers/"
+        )
+    )
+    .groupBy(
+        "metric_name",
+        "aggregation",
+        "granularity_iso"
+    )
+    .agg(
+        F.count("*").alias("total_records"),
+        F.countDistinct("resource_id").alias("server_count"),
+        F.min("_metric_date").alias("first_date"),
+        F.max("_metric_date").alias("last_date")
+    )
+    .orderBy("metric_name")
 )
 
-print("Rerun result:", rerun_result)
+display(pg_metrics)
