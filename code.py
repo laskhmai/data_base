@@ -1,86 +1,62 @@
-Stop all additional optimization and enhancement work.
+I have reviewed your analysis.
 
-I want to simplify and finalize our original assignment.
+Keep all five currently modified files exactly as they are.
+Do not revert, commit, merge or modify anything further.
 
-Original requirement:
+We will reuse our existing tested backfill implementation
+from our personal DEV copy for this assignment.
 
-Perform a one-time 30-day historical metrics backfill
-for Azure Virtual Machines and PostgreSQL Flexible
-Servers using Neeraja's existing shared framework.
+Do not create a new backfill implementation or rewrite
+the existing collection logic inside the notebook.
 
-Requirements:
+Prepare one clean Databricks notebook with four complete
+cells using our current modified framework.
 
-- Collect all active configured metrics.
-- Avoid duplicate records.
-- Preserve the existing daily collection pipeline.
-- Exclude App Service Plans.
-- Use the existing authentication mechanism.
-- Minimize changes to the original shared code.
+Cell 1:
+Authentication, repository setup, configuration loading
+and verification of test destinations.
 
-STEP 1 - Review current changes
+Cell 2:
+Centralized backfill parameters.
+- Start date: 2026-11-23
+- End date: 2026-12-22
+- VM and PostgreSQL Flexible Servers only.
+- All active metric configurations dynamically.
+- Support selected-resource testing and full-resource
+  execution through a single parameter.
+- Default to selected-resource testing.
 
-Compare our current working copy against the original
-shared implementation using Git history and Git diff.
+Cell 3:
+Call our existing run() backfill implementation.
+Execute VM and PostgreSQL independently.
+Capture execution times, written records, partial units,
+failed units and execution results.
 
-Identify the correct original baseline first.
-If the baseline cannot be established, report that.
+A partial VM result should not prevent PostgreSQL
+execution. Preserve and report all genuine errors.
+Do not silently treat partial results as success.
 
-Provide a table containing:
+Cell 4:
+Combined validation of the destination data and logs.
+- Total records
+- Distinct resources
+- Metric coverage by date
+- Duplicate records using the existing five-field key
+- Null metric values
+- Partial and failed units
+- Missing resource and configuration coverage where
+  measurable
+- Final execution summary
 
-1. File name
-2. Original functionality
-3. What we changed
-4. Why we changed it
-5. Mandatory or optional for our requirement
-6. Impact on existing daily collection
+Use only our test destinations:
+metrics_2
+pipeline_run_log_metrics_test
 
-STEP 2 - Answer these questions
+Verify the actual function signatures and configuration
+against our current working copy before generating code.
 
-- Could the original framework perform the 30-day
-  backfill by changing only date parameters?
+Keep the notebook concise and understandable.
+Do not add performance optimizations or new features.
+Do not execute anything.
 
-- Does the original implementation already support
-  duplicate prevention?
-
-- Which changes are genuinely required to support
-  historical backfill?
-
-- Which changes are unnecessary for this assignment?
-
-- Can we reuse the original resource discovery,
-  authentication and metrics collection functions?
-
-- How does the current implementation handle existing
-  records, empty responses and failed API calls?
-
-- Are the test destination changes isolated from the
-  original shared tables?
-
-STEP 3 - Propose the final solution
-
-Propose the simplest implementation using the existing
-framework with minimum necessary changes.
-
-The final Databricks notebook should contain only
-four main cells:
-
-Cell 1 - Authentication and configuration
-Cell 2 - Backfill dates and service selection
-Cell 3 - Execute VM and PostgreSQL backfill
-Cell 4 - Final validation and duplicate checks
-
-Keep all metric names configuration-driven.
-
-Do not introduce additional architecture,
-optimizations, new frameworks or unnecessary files.
-
-IMPORTANT:
-
-Do not modify any files.
-Do not revert any existing changes.
-Do not execute any backfill.
-Do not delete any data.
-Do not change any table destinations.
-
-First provide the comparison and proposed solution
-in simple English with exact file and function names.
+Provide the four complete notebook cells as text only.
