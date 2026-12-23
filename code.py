@@ -1,52 +1,12 @@
-# Cell 18 - Investigate VM partial backfill
+# Cell 19 - VM historical availability and duplicate validation
 
 from pyspark.sql import functions as F
 
 CAT = "corporate_information_technology_raw_dev_000.cldcostop"
 
-# Step 1 - Read test pipeline logs
+# Step 1 - Read selected VM test data
 
-log_df = spark.table(
-    f"{CAT}.pipeline_run_log_metrics_test"
-)
-
-print("Pipeline log schema")
-log_df.printSchema()
-
-# Step 2 - Inspect current execution logs
-
-VM_RUN_ID = "bb68815b"
-
-if "run_id" in log_df.columns:
-
-    vm_logs = log_df.filter(
-        F.col("run_id") == VM_RUN_ID
-    )
-
-    print("Matching log records:", vm_logs.count())
-
-    display(vm_logs)
-
-    if "status" in vm_logs.columns:
-
-        display(
-            vm_logs.groupBy("status")
-            .count()
-        )
-
-        display(
-            vm_logs.filter(
-                F.lower("status") == "partial"
-            ).limit(20)
-        )
-
-else:
-    print("Available log columns:", log_df.columns)
-    display(log_df.limit(10))
-
-# Step 3 - Read VM data from test table
-
-vm_data = (
+vm_history = (
     spark.table(f"{CAT}.metrics_2")
     .filter(
         F.lower("resource_id") == VERIFIED_RID.lower()
@@ -59,80 +19,122 @@ vm_data = (
     )
 )
 
-print("Total VM records:", vm_data.count())
+# Step 2 - Identify first and last metric timestamps
 
-# Step 4 - Check historical coverage
+print("Selected VM:", VERIFIED_RID.split("/")[-1])
 
 display(
-    vm_data.groupBy(
+    vm_history.groupBy(
         "metric_name",
         "aggregation",
         "granularity_iso"
     )
     .agg(
+        F.min("metric_timestamp").alias("first_timestamp"),
+        F.max("metric_timestamp").alias("last_timestamp"),
         F.count("*").alias("total_records"),
-        F.countDistinct("_metric_date").alias("days_available"),
-        F.min("_metric_date").alias("first_date"),
-        F.max("_metric_date").alias("last_date")
+        F.countDistinct("metric_timestamp").alias(
+            "unique_timestamps"
+        ),
+        F.sum(
+            F.when(F.col("metric_value").isNull(), 1)
+            .otherwise(0)
+        ).alias("null_values")
     )
     .orderBy("metric_name", "aggregation")
 )
 
-# Step 5 - Generate all 30 expected dates
-
-expected_dates = spark.sql("""
-    SELECT explode(
-        sequence(
-            DATE '2026-11-23',
-            DATE '2026-12-22',
-            INTERVAL 1 DAY
-        )
-    ) AS metric_date
-""")
-
-# Step 6 - Calculate actual daily records
-
-daily_records = (
-    vm_data
-    .withColumn(
-        "metric_date",
-        F.to_date("_metric_date")
-    )
-    .groupBy("metric_date")
-    .agg(
-        F.count("*").alias("actual_records"),
-        F.countDistinct("config_id").alias("configurations")
-    )
-)
-
-# Step 7 - Identify missing and partial dates
-
-coverage = (
-    expected_dates
-    .join(daily_records, "metric_date", "left")
-    .fillna(0, subset=["actual_records", "configurations"])
-    .withColumn("expected_records", F.lit(1152))
-    .withColumn(
-        "coverage_status",
-        F.when(
-            F.col("actual_records") == 0,
-            "MISSING"
-        )
-        .when(
-            (F.col("actual_records") == 1152) &
-            (F.col("configurations") == 4),
-            "COMPLETE"
-        )
-        .otherwise("REVIEW")
-    )
-    .orderBy("metric_date")
-)
-
-display(coverage)
+# Step 3 - Inspect December 17 records
 
 display(
-    coverage.groupBy("coverage_status")
-    .count()
+    vm_history
+    .filter(F.col("_metric_date") == "2026-12-17")
+    .select(
+        "_metric_date",
+        "metric_timestamp",
+        "metric_name",
+        "aggregation",
+        "metric_value"
+    )
+    .orderBy("metric_timestamp", "metric_name")
 )
 
-print("Diagnostic completed")
+# Step 4 - Verify duplicate records
+
+duplicate_check = (
+    vm_history
+    .withColumn(
+        "normalized_resource_id",
+        F.lower("resource_id")
+    )
+    .groupBy(
+        "normalized_resource_id",
+        "metric_name",
+        "aggregation",
+        "granularity_iso",
+        "metric_timestamp"
+    )
+    .count()
+    .filter(F.col("count") > 1)
+)
+
+print("Total VM records:", vm_history.count())
+print("Duplicate groups:", duplicate_check.count())
+
+print(
+    "Null metric values:",
+    vm_history.filter(
+        F.col("metric_value").isNull()
+    ).count()
+)
+
+# Step 5 - Analyze all partial error messages
+
+partial_logs = (
+    spark.table(
+        f"{CAT}.pipeline_run_log_metrics_test"
+    )
+    .filter(F.col("run_id") == "bb68815b")
+    .filter(F.lower("status") == "partial")
+)
+
+display(
+    partial_logs
+    .groupBy("error_message")
+    .count()
+    .orderBy(F.desc("count"))
+)
+
+# Step 6 - Compare against original Bronze metrics
+
+original_vm = (
+    spark.table(f"{CAT}.metrics")
+    .filter(
+        F.lower("resource_id") == VERIFIED_RID.lower()
+    )
+    .filter(
+        F.col("_metric_date").between(
+            "2026-11-23",
+            "2026-12-22"
+        )
+    )
+)
+
+print("Original Bronze table historical coverage")
+
+display(
+    original_vm.groupBy(
+        "metric_name",
+        "aggregation"
+    )
+    .agg(
+        F.min("_metric_date").alias("first_date"),
+        F.max("_metric_date").alias("last_date"),
+        F.countDistinct("_metric_date").alias(
+            "available_days"
+        ),
+        F.count("*").alias("total_records")
+    )
+)
+
+print("Read-only validation completed")
