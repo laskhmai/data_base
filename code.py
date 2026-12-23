@@ -1,177 +1,90 @@
-# Cell 17 - Controlled 30-day backfill
-# One VM and one PostgreSQL server
+Perform a READ-ONLY performance analysis of our existing
+Azure metrics historical backfill implementation.
 
-import os
-import time
-from datetime import date, timedelta
-from pyspark.sql import functions as F
-from core import pipeline
-from core.pipeline import run
+Do not modify any files or execute any backfill.
 
-# Step 1 - Load configuration
+Review the relevant implementation, including:
 
-cfg = pipeline._load_config(
-    os.path.join(repo, "configs", "azure.yaml"),
-    collector="inventory",
-    runtime="databricks"
-)
+- collectors/azure/metrics/bronze.py
+- collectors/azure/common.py
+- core/pipeline.py
+- core/delta_reader.py
+- configs/azure.yaml
+- Related authentication, API and Delta writing functions
 
-CAT = "corporate_information_technology_raw_dev_000.cldcostop"
+Our current backfill requirement:
 
-# Step 2 - Verify test destinations
+Provider: Azure
+Services: Virtual Machines and PostgreSQL Flexible Servers
+Historical period: 30 days
 
-assert pipeline._table_name(
-    cfg, "metrics"
-) == f"{CAT}.metrics_2"
+VM resources: 4,863
+VM active configurations: 4
 
-assert pipeline._table_name(
-    cfg, "metrics_log"
-) == f"{CAT}.pipeline_run_log_metrics_test"
+PostgreSQL resources: 840
+PostgreSQL active configurations: 19
 
-print("Test destinations verified")
+Estimated total records: 279,953,280
+Resource-configuration-days: 1,062,360
 
-# Step 3 - Use the same 30-day window as Cell 16
+Exclude App Service Plans.
 
-BACKFILL_START = "2026-11-23"
-BACKFILL_END = "2026-12-22"
+Analyze the following:
 
-days = (
-    date.fromisoformat(BACKFILL_END)
-    - date.fromisoformat(BACKFILL_START)
-).days + 1
+1. Explain the complete current backfill execution flow.
 
-assert days == 30
+2. Identify all sequential loops and parallel execution
+   mechanisms, including actual worker counts.
 
-print("Start date:", BACKFILL_START)
-print("End date:", BACKFILL_END)
-print("Total days:", days)
+3. Determine whether API requests are executed per resource,
+   per metric, per aggregation or per day.
 
-# Step 4 - Load active configurations
+4. Calculate the expected number of Azure Monitor API
+   requests based on the actual implementation.
 
-active_config = (
-    spark.table(f"{CAT}.metrics_config")
-    .filter(F.lower("source_cloud") == "azure")
-    .filter(F.col("is_active") == True)
-    .filter(
-        F.lower("service_type").isin("vm", "postgresql")
-    )
-)
+5. Determine whether multiple metrics, aggregations,
+   resources and historical days can be batched.
 
-# Step 5 - Extract active metric names
+6. Analyze how frequently Spark actions, Delta reads,
+   duplicate checks and Delta writes are performed.
 
-def get_metric_names(service):
+7. Identify unnecessary Spark jobs and repeated operations.
 
-    return sorted([
-        row["metric_name"]
-        for row in (
-            active_config
-            .filter(F.lower("service_type") == service)
-            .select("metric_name")
-            .distinct()
-            .collect()
-        )
-    ])
+8. Analyze driver memory consumption and potential
+   out-of-memory risks at full scale.
 
-vm_metric_names = get_metric_names("vm")
+9. Review authentication token reuse, API throttling,
+   retry logic and failure recovery.
 
-pg_metric_names = get_metric_names("postgresql")
+10. Review existing duplicate prevention and determine
+    whether parallel execution could introduce duplicates.
 
-assert vm_metric_names, "No active VM metrics found"
-assert pg_metric_names, "No active PostgreSQL metrics found"
+11. Explain how backfill_chunk_days currently works
+    and whether it reduces API requests.
 
-print("VM metrics:", vm_metric_names)
-print("PostgreSQL metrics:", pg_metric_names)
+12. Provide a realistic execution time estimation model
+    for the current implementation, identifying any
+    measurements required for an accurate estimate.
 
-# Step 6 - Verify previously selected resources
+13. Recommend performance optimizations ranked by
+    impact, implementation effort and risk.
 
-VM = "Microsoft.Compute/virtualMachines"
+14. Evaluate whether completing the entire 30-day
+    backfill within 30 to 60 minutes is technically
+    feasible and explain the required throughput.
 
-PG_SERVICE = "Microsoft.DBforPostgreSQL/flexibleServers"
+Constraints:
 
-assert RID.lower() == VERIFIED_RID.lower()
+- Do not modify any code.
+- Do not execute API calls or write to any tables.
+- Preserve the existing daily collection behavior.
+- Preserve configuration-driven metric selection.
+- Preserve duplicate prevention and restartability.
+- Do not recommend dropping or truncating tables.
+- Do not introduce unnecessary new files.
+- Keep optimizations isolated to historical backfill.
+- Reference exact filenames, functions and line numbers.
+- Clearly distinguish verified findings from assumptions.
 
-assert "/providers/microsoft.compute/virtualmachines/" in RID.lower()
-
-assert PG_RID.lower() in pg_map
-
-assert "/providers/microsoft.dbforpostgresql/flexibleservers/" in PG_RID.lower()
-
-print("Selected VM:", RID.split("/")[-1])
-
-print("Selected PostgreSQL:", PG_RID.split("/")[-1])
-
-# Step 7 - Execute VM backfill
-
-print("\nStarting VM 30-day backfill")
-
-vm_start_time = time.time()
-
-vm_30day_result = run(
-    "azure",
-    "metrics",
-    service_type=VM,
-    backfill=True,
-    backfill_start=BACKFILL_START,
-    backfill_end=BACKFILL_END,
-    metric_names=vm_metric_names,
-    resource_ids=[RID],
-    output_dir="/tmp/cldcost_backfill"
-)
-
-vm_duration = round(time.time() - vm_start_time, 2)
-
-print("VM result:", vm_30day_result)
-print("VM duration in seconds:", vm_duration)
-
-assert vm_30day_result["units_failed"] == 0
-assert vm_30day_result["units_partial"] == 0
-
-# Step 8 - Execute PostgreSQL backfill
-
-print("\nStarting PostgreSQL 30-day backfill")
-
-pg_start_time = time.time()
-
-pg_30day_result = run(
-    "azure",
-    "metrics",
-    service_type=PG_SERVICE,
-    backfill=True,
-    backfill_start=BACKFILL_START,
-    backfill_end=BACKFILL_END,
-    metric_names=pg_metric_names,
-    resource_ids=[PG_RID],
-    output_dir="/tmp/cldcost_backfill"
-)
-
-pg_duration = round(time.time() - pg_start_time, 2)
-
-print("PostgreSQL result:", pg_30day_result)
-print("PostgreSQL duration in seconds:", pg_duration)
-
-assert pg_30day_result["units_failed"] == 0
-assert pg_30day_result["units_partial"] == 0
-
-# Step 9 - Execution summary
-
-print("\n========== 30-DAY BACKFILL SUMMARY ==========")
-
-print("Start date:", BACKFILL_START)
-print("End date:", BACKFILL_END)
-
-print("VM result:", vm_30day_result)
-
-print("PostgreSQL result:", pg_30day_result)
-
-print(
-    "Total newly written records:",
-    vm_30day_result["metrics"]
-    + pg_30day_result["metrics"]
-)
-
-print(
-    "Total execution time in minutes:",
-    round((vm_duration + pg_duration) / 60, 2)
-)
-
-print("Controlled backfill execution completed")
+Provide the analysis and recommendations first.
+Wait for my approval before implementing any changes.
