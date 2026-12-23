@@ -1,45 +1,37 @@
-from pyspark.sql import functions as F
+# Cell 8 - Idempotency validation
 
-df = (
-    spark.table(f"{CAT}.metrics_2")
-    .filter(F.lower("resource_id") == RID.lower())
-    .filter(F.lower("metric_name") == "percentage cpu")
-    .filter(F.col("_metric_date").between(
-        "2026-12-20", "2026-12-22"
-    ))
+from core.pipeline import run
+
+# Verify test destinations
+assert pipeline._table_name(
+    cfg, "metrics"
+) == f"{CAT}.metrics_2"
+
+assert pipeline._table_name(
+    cfg, "metrics_log"
+) == f"{CAT}.pipeline_run_log_metrics_test"
+
+# Use the same VM
+assert RID.lower() == VERIFIED_RID.lower()
+
+print("Selected VM:", RID.split("/")[-1])
+
+# Record count before rerun
+before_count = df.count()
+
+print("Records before rerun:", before_count)
+
+# Rerun the same historical dates
+rerun_result = run(
+    "azure",
+    "metrics",
+    service_type=VM,
+    backfill=True,
+    backfill_start="2026-12-20",
+    backfill_end="2026-12-22",
+    metric_names=["Percentage CPU"],
+    resource_ids=[RID],
+    output_dir="/tmp/cldcost_backfill"
 )
 
-print("Total records:", df.count())
-
-display(
-    df.groupBy(
-        "_metric_date",
-        "metric_name",
-        "aggregation",
-        "granularity_iso"
-    ).agg(
-        F.count("*").alias("total_records"),
-        F.countDistinct("metric_timestamp").alias("unique_timestamps"),
-        F.count(
-            F.when(F.col("metric_value").isNull(), 1)
-        ).alias("null_values"),
-        F.min("metric_value").alias("minimum_value"),
-        F.max("metric_value").alias("maximum_value")
-    ).orderBy("_metric_date", "aggregation")
-)
-
-duplicates = (
-    df.groupBy(
-        "resource_id",
-        "metric_name",
-        "aggregation",
-        "granularity_iso",
-        "metric_timestamp"
-    )
-    .count()
-    .filter(F.col("count") > 1)
-)
-
-print("Duplicate groups:", duplicates.count())
-
-display(df.limit(10))
+print("Rerun result:", rerun_result)
