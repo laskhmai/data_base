@@ -1,52 +1,72 @@
-We have completed the live KQL resource discovery
-validation in Databricks.
+We executed your read-only VM discovery diagnostic
+notebook in Databricks DEV.
 
-Results:
-- Subscriptions: 196
-- VM discovery: 4,972
-- PostgreSQL discovery: 840
-- Duplicate IDs: 0
-- Missing IDs: 0
+Actual live results:
 
-Silver inventory results:
-- Active VMs: 6,609
-- Active PostgreSQL: 840
+Subscriptions: 196
+Batches: 4
+Page size: 1000
 
-We use the same service principal for resource discovery.
+Type-only VM count: 5412
+Backfill-filtered VM count: 5392
 
-Before modifying any code, I want to investigate
-the VM count difference of 1,637.
+Provisioning state breakdown:
+Succeeded: 5173
+Updating: 202
+Creating: 35
+Failed: 20
+Deleting: 4
 
-Please review the exact KQL query currently used by
-the modified backfill implementation.
+Another resource-type query returned 5439 VMs.
 
-Provide a read-only Databricks Python notebook cell
-that reuses our existing authentication and subscription
-discovery and performs the following checks:
+Multiple count consistency checks reported MISMATCH.
 
-1. Count all Virtual Machines using only the resource
-   type filter, without provisioning-state exclusions.
+The actual backfill discovery then failed with:
 
-2. Count Virtual Machines using the existing backfill
-   KQL filters.
+ResourceDiscoveryError:
+microsoft.compute/virtualmachines discovery incomplete
+in subscription batch 3/4:
+got 2813 resources, Resource Graph reports 2821.
 
-3. Group VM counts by provisioning state, including
-   null or missing provisioning states.
+Yesterday, the same discovery returned 4972 VMs
+successfully.
 
-4. Show the number excluded by each filter.
+Please investigate whether the current count
+validation assumes a static Azure inventory across
+multiple independent Resource Graph API calls.
 
-5. Compare subscription-level VM counts using the
-   same subscription scope.
+We need to distinguish between:
 
-6. Verify whether any additional implicit filters
-   are applied during resource discovery.
+1. Live resource creation and deletion.
+2. Provisioning-state changes during discovery.
+3. Pagination or cursor implementation issues.
+4. Resource Graph result truncation.
+5. Differences caused by deduplication.
+6. Differences between count and listing predicates.
 
-Use proper subscription batching and pagination
-where required.
+Review the existing search_all_resources pagination
+implementation and _discover_resources_kql.
 
-Do not hardcode resource counts.
-Do not modify any framework files.
-Do not call Azure Monitor metrics APIs.
-Do not write anything to Delta tables.
+Provide a read-only diagnostic specifically for
+the failed subscription batch, including:
 
-Provide only read-only diagnostic notebook code.
+- Count immediately before pagination
+- Number of rows returned per page
+- Unique resource ID count
+- Duplicate resource ID count
+- Cursor advancement validation
+- Count immediately after pagination
+- Bounded retry of the complete batch
+- Comparison of resource IDs between attempts
+
+Recommend a robust approach for handling dynamic
+resource inventories without silently accepting
+incomplete discovery.
+
+Do not simply remove the count validation.
+Do not introduce an arbitrary percentage tolerance.
+Do not modify framework files yet.
+Do not execute metrics ingestion.
+
+Review only and provide the root cause analysis
+and recommended solution.
