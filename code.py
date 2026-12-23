@@ -1,53 +1,49 @@
-import os
-from core import pipeline
-from core.pipeline import run
-from collectors.azure.metrics import bronze
-
-REPO = repo
-
-assert os.path.realpath(bronze.__file__) == os.path.realpath(
-    os.path.join(REPO, "collectors", "azure", "metrics", "bronze.py")
-)
-
-assert os.path.realpath(pipeline.__file__) == os.path.realpath(
-    os.path.join(REPO, "core", "pipeline.py")
-)
+from pyspark.sql import functions as F
 
 CAT = "corporate_information_technology_raw_dev_000.cldcostop"
 
-cfg = pipeline._load_config(
-    os.path.join(REPO, "configs", "azure.yaml"),
-    collector="inventory",
-    runtime="databricks"
+existing = (
+    spark.table(f"{CAT}.metrics")
+    .filter(F.lower("metric_name") == "percentage cpu")
+    .filter(F.col("_metric_date").between(
+        "2026-12-20", "2026-12-22"
+    ))
+    .filter(F.col("metric_value").isNotNull())
+    .groupBy(
+        F.lower("resource_id").alias("rid")
+    )
+    .agg(
+        F.count("*").alias("total_records"),
+        F.countDistinct("_metric_date").alias("days_available")
+    )
+    .orderBy(
+        F.desc("days_available"),
+        F.desc("total_records")
+    )
 )
 
-# Verify test destinations
-assert pipeline._table_name(cfg, "metrics") == f"{CAT}.metrics_2"
-assert pipeline._table_name(cfg, "metrics_log") == f"{CAT}.pipeline_run_log_metrics_test"
-assert cfg["metrics_collection"]["backfill_discovery_attempts"] >= 1
+# Match against KQL-discovered VMs
+vm_map = {
+    vm["id"].lower(): vm
+    for vm in found["VM"]
+}
 
-# Select one VM
-VM = "Microsoft.Compute/virtualMachines"
-VM_INDEX = 0  # Change based on Cell 5 output
+matches = [
+    row for row in existing.collect()
+    if row["rid"] in vm_map
+]
 
-RID = found["VM"][VM_INDEX]["id"]
+print("Matching VMs:", len(matches))
 
-assert RID.lower().startswith("/subscriptions/")
-assert "/providers/microsoft.compute/virtualmachines/" in RID.lower()
+for row in matches[:10]:
+    print(
+        vm_map[row["rid"]]["name"],
+        "Days:", row["days_available"],
+        "Records:", row["total_records"]
+    )
 
-print("Selected VM:", found["VM"][VM_INDEX]["name"])
-print("Test destinations verified")
-
-# Execute controlled backfill
-result = run(
-    "azure",
-    "metrics",
-    service_type=VM,
-    backfill=True,
-    backfill_days=3,
-    metric_names=["Percentage CPU"],
-    resource_ids=[RID],
-    output_dir="/tmp/cldcost_backfill"
-)
-
-print(result)
+if matches:
+    VERIFIED_RID = vm_map[matches[0]["rid"]]["id"]
+    print("Selected VM:", vm_map[matches[0]["rid"]]["name"])
+else:
+    print("No matching VMs found for these dates.")
