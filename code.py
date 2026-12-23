@@ -1,90 +1,138 @@
-Perform a READ-ONLY performance analysis of our existing
-Azure metrics historical backfill implementation.
+# Cell 18 - Investigate VM partial backfill
 
-Do not modify any files or execute any backfill.
+from pyspark.sql import functions as F
 
-Review the relevant implementation, including:
+CAT = "corporate_information_technology_raw_dev_000.cldcostop"
 
-- collectors/azure/metrics/bronze.py
-- collectors/azure/common.py
-- core/pipeline.py
-- core/delta_reader.py
-- configs/azure.yaml
-- Related authentication, API and Delta writing functions
+# Step 1 - Read test pipeline logs
 
-Our current backfill requirement:
+log_df = spark.table(
+    f"{CAT}.pipeline_run_log_metrics_test"
+)
 
-Provider: Azure
-Services: Virtual Machines and PostgreSQL Flexible Servers
-Historical period: 30 days
+print("Pipeline log schema")
+log_df.printSchema()
 
-VM resources: 4,863
-VM active configurations: 4
+# Step 2 - Inspect current execution logs
 
-PostgreSQL resources: 840
-PostgreSQL active configurations: 19
+VM_RUN_ID = "bb68815b"
 
-Estimated total records: 279,953,280
-Resource-configuration-days: 1,062,360
+if "run_id" in log_df.columns:
 
-Exclude App Service Plans.
+    vm_logs = log_df.filter(
+        F.col("run_id") == VM_RUN_ID
+    )
 
-Analyze the following:
+    print("Matching log records:", vm_logs.count())
 
-1. Explain the complete current backfill execution flow.
+    display(vm_logs)
 
-2. Identify all sequential loops and parallel execution
-   mechanisms, including actual worker counts.
+    if "status" in vm_logs.columns:
 
-3. Determine whether API requests are executed per resource,
-   per metric, per aggregation or per day.
+        display(
+            vm_logs.groupBy("status")
+            .count()
+        )
 
-4. Calculate the expected number of Azure Monitor API
-   requests based on the actual implementation.
+        display(
+            vm_logs.filter(
+                F.lower("status") == "partial"
+            ).limit(20)
+        )
 
-5. Determine whether multiple metrics, aggregations,
-   resources and historical days can be batched.
+else:
+    print("Available log columns:", log_df.columns)
+    display(log_df.limit(10))
 
-6. Analyze how frequently Spark actions, Delta reads,
-   duplicate checks and Delta writes are performed.
+# Step 3 - Read VM data from test table
 
-7. Identify unnecessary Spark jobs and repeated operations.
+vm_data = (
+    spark.table(f"{CAT}.metrics_2")
+    .filter(
+        F.lower("resource_id") == VERIFIED_RID.lower()
+    )
+    .filter(
+        F.col("_metric_date").between(
+            "2026-11-23",
+            "2026-12-22"
+        )
+    )
+)
 
-8. Analyze driver memory consumption and potential
-   out-of-memory risks at full scale.
+print("Total VM records:", vm_data.count())
 
-9. Review authentication token reuse, API throttling,
-   retry logic and failure recovery.
+# Step 4 - Check historical coverage
 
-10. Review existing duplicate prevention and determine
-    whether parallel execution could introduce duplicates.
+display(
+    vm_data.groupBy(
+        "metric_name",
+        "aggregation",
+        "granularity_iso"
+    )
+    .agg(
+        F.count("*").alias("total_records"),
+        F.countDistinct("_metric_date").alias("days_available"),
+        F.min("_metric_date").alias("first_date"),
+        F.max("_metric_date").alias("last_date")
+    )
+    .orderBy("metric_name", "aggregation")
+)
 
-11. Explain how backfill_chunk_days currently works
-    and whether it reduces API requests.
+# Step 5 - Generate all 30 expected dates
 
-12. Provide a realistic execution time estimation model
-    for the current implementation, identifying any
-    measurements required for an accurate estimate.
+expected_dates = spark.sql("""
+    SELECT explode(
+        sequence(
+            DATE '2026-11-23',
+            DATE '2026-12-22',
+            INTERVAL 1 DAY
+        )
+    ) AS metric_date
+""")
 
-13. Recommend performance optimizations ranked by
-    impact, implementation effort and risk.
+# Step 6 - Calculate actual daily records
 
-14. Evaluate whether completing the entire 30-day
-    backfill within 30 to 60 minutes is technically
-    feasible and explain the required throughput.
+daily_records = (
+    vm_data
+    .withColumn(
+        "metric_date",
+        F.to_date("_metric_date")
+    )
+    .groupBy("metric_date")
+    .agg(
+        F.count("*").alias("actual_records"),
+        F.countDistinct("config_id").alias("configurations")
+    )
+)
 
-Constraints:
+# Step 7 - Identify missing and partial dates
 
-- Do not modify any code.
-- Do not execute API calls or write to any tables.
-- Preserve the existing daily collection behavior.
-- Preserve configuration-driven metric selection.
-- Preserve duplicate prevention and restartability.
-- Do not recommend dropping or truncating tables.
-- Do not introduce unnecessary new files.
-- Keep optimizations isolated to historical backfill.
-- Reference exact filenames, functions and line numbers.
-- Clearly distinguish verified findings from assumptions.
+coverage = (
+    expected_dates
+    .join(daily_records, "metric_date", "left")
+    .fillna(0, subset=["actual_records", "configurations"])
+    .withColumn("expected_records", F.lit(1152))
+    .withColumn(
+        "coverage_status",
+        F.when(
+            F.col("actual_records") == 0,
+            "MISSING"
+        )
+        .when(
+            (F.col("actual_records") == 1152) &
+            (F.col("configurations") == 4),
+            "COMPLETE"
+        )
+        .otherwise("REVIEW")
+    )
+    .orderBy("metric_date")
+)
 
-Provide the analysis and recommendations first.
-Wait for my approval before implementing any changes.
+display(coverage)
+
+display(
+    coverage.groupBy("coverage_status")
+    .count()
+)
+
+print("Diagnostic completed")
