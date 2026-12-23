@@ -1,140 +1,109 @@
-# Cell 19 - VM historical availability and duplicate validation
+# Cell 20 - Verify actual Azure VM creation date
+# Read-only operation
 
-from pyspark.sql import functions as F
+import os
+import requests
+from datetime import datetime, timezone
+from core import pipeline
 
-CAT = "corporate_information_technology_raw_dev_000.cldcostop"
+# Step 1 - Load existing configuration
 
-# Step 1 - Read selected VM test data
-
-vm_history = (
-    spark.table(f"{CAT}.metrics_2")
-    .filter(
-        F.lower("resource_id") == VERIFIED_RID.lower()
-    )
-    .filter(
-        F.col("_metric_date").between(
-            "2026-11-23",
-            "2026-12-22"
-        )
-    )
+cfg = pipeline._load_config(
+    os.path.join(repo, "configs", "azure.yaml"),
+    collector="inventory",
+    runtime="databricks"
 )
 
-# Step 2 - Identify first and last metric timestamps
+# Step 2 - Reuse existing authentication
 
-print("Selected VM:", VERIFIED_RID.split("/")[-1])
-
-display(
-    vm_history.groupBy(
-        "metric_name",
-        "aggregation",
-        "granularity_iso"
-    )
-    .agg(
-        F.min("metric_timestamp").alias("first_timestamp"),
-        F.max("metric_timestamp").alias("last_timestamp"),
-        F.count("*").alias("total_records"),
-        F.countDistinct("metric_timestamp").alias(
-            "unique_timestamps"
-        ),
-        F.sum(
-            F.when(F.col("metric_value").isNull(), 1)
-            .otherwise(0)
-        ).alias("null_values")
-    )
-    .orderBy("metric_name", "aggregation")
+tp = pipeline._get_token_provider(
+    "azure",
+    cfg,
+    "databricks",
+    None
 )
 
-# Step 3 - Inspect December 17 records
+# Step 3 - Verify selected VM
 
-display(
-    vm_history
-    .filter(F.col("_metric_date") == "2026-12-17")
-    .select(
-        "_metric_date",
-        "metric_timestamp",
-        "metric_name",
-        "aggregation",
-        "metric_value"
-    )
-    .orderBy("metric_timestamp", "metric_name")
+vm_resource_id = VERIFIED_RID.strip()
+
+assert vm_resource_id.lower().startswith("/subscriptions/")
+assert "/providers/microsoft.compute/virtualmachines/" in (
+    vm_resource_id.lower()
 )
 
-# Step 4 - Verify duplicate records
+print("Selected VM:", vm_resource_id.split("/")[-1])
 
-duplicate_check = (
-    vm_history
-    .withColumn(
-        "normalized_resource_id",
-        F.lower("resource_id")
+# Step 4 - Retrieve Azure VM metadata
+
+def get_vm_metadata(resource_id):
+
+    token = tp.get_token()
+
+    if hasattr(token, "token"):
+        token = token.token
+
+    response = requests.get(
+        f"https://management.azure.com{resource_id}",
+        params={"api-version": "2025-04-01"},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json"
+        },
+        timeout=60
     )
-    .groupBy(
-        "normalized_resource_id",
-        "metric_name",
-        "aggregation",
-        "granularity_iso",
-        "metric_timestamp"
+
+    print("Azure response status:", response.status_code)
+
+    response.raise_for_status()
+
+    return response.json()
+
+vm_metadata = get_vm_metadata(vm_resource_id)
+
+# Step 5 - Extract creation information
+
+properties = vm_metadata.get("properties", {})
+
+created_time = properties.get("timeCreated")
+
+print("VM name:", vm_metadata.get("name"))
+print("Location:", vm_metadata.get("location"))
+print("Creation timestamp:", created_time)
+print("Provisioning state:", properties.get("provisioningState"))
+
+# Step 6 - Compare creation and first metric timestamps
+
+if created_time:
+
+    created_dt = datetime.fromisoformat(
+        created_time.replace("Z", "+00:00")
+    ).astimezone(timezone.utc)
+
+    first_metric = datetime.fromisoformat(
+        "2026-12-17T23:30:00+00:00"
     )
-    .count()
-    .filter(F.col("count") > 1)
-)
 
-print("Total VM records:", vm_history.count())
-print("Duplicate groups:", duplicate_check.count())
+    difference_minutes = (
+        first_metric - created_dt
+    ).total_seconds() / 60
 
-print(
-    "Null metric values:",
-    vm_history.filter(
-        F.col("metric_value").isNull()
-    ).count()
-)
+    print("VM creation UTC:", created_dt)
+    print("First metric UTC:", first_metric)
 
-# Step 5 - Analyze all partial error messages
-
-partial_logs = (
-    spark.table(
-        f"{CAT}.pipeline_run_log_metrics_test"
+    print(
+        "Difference in minutes:",
+        round(difference_minutes, 2)
     )
-    .filter(F.col("run_id") == "bb68815b")
-    .filter(F.lower("status") == "partial")
-)
 
-display(
-    partial_logs
-    .groupBy("error_message")
-    .count()
-    .orderBy(F.desc("count"))
-)
+    if created_dt.date() == first_metric.date():
+        print("VM creation and first metric are on the same date")
+    elif created_dt < first_metric:
+        print("VM existed before first available metric")
+    else:
+        print("Review VM identity and timestamp alignment")
 
-# Step 6 - Compare against original Bronze metrics
+else:
+    print("Creation timestamp unavailable")
 
-original_vm = (
-    spark.table(f"{CAT}.metrics")
-    .filter(
-        F.lower("resource_id") == VERIFIED_RID.lower()
-    )
-    .filter(
-        F.col("_metric_date").between(
-            "2026-11-23",
-            "2026-12-22"
-        )
-    )
-)
-
-print("Original Bronze table historical coverage")
-
-display(
-    original_vm.groupBy(
-        "metric_name",
-        "aggregation"
-    )
-    .agg(
-        F.min("_metric_date").alias("first_date"),
-        F.max("_metric_date").alias("last_date"),
-        F.countDistinct("_metric_date").alias(
-            "available_days"
-        ),
-        F.count("*").alias("total_records")
-    )
-)
-
-print("Read-only validation completed")
+print("Read-only verification completed")
