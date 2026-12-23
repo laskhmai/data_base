@@ -1,71 +1,86 @@
-We have confirmed an important optimization opportunity
-during our controlled 30-day historical backfill testing.
+Stop all additional optimization and enhancement work.
 
-Actual test results:
+I want to simplify and finalize our original assignment.
 
-Requested backfill:
-2026-11-23 through 2026-12-22
+Original requirement:
 
-Selected VM creation timestamp:
-2026-12-17T23:29:36 UTC
+Perform a one-time 30-day historical metrics backfill
+for Azure Virtual Machines and PostgreSQL Flexible
+Servers using Neeraja's existing shared framework.
 
-First available Azure metric:
-2026-12-17T23:30:00 UTC
+Requirements:
 
-Total configuration-day units: 120
-Partial units: 96
-Test units: 24
-Total available records: 5784
-Duplicate groups: 0
-Null values: 0
+- Collect all active configured metrics.
+- Avoid duplicate records.
+- Preserve the existing daily collection pipeline.
+- Exclude App Service Plans.
+- Use the existing authentication mechanism.
+- Minimize changes to the original shared code.
 
-All 96 partial units correspond to dates before
-the VM was created.
+STEP 1 - Review current changes
 
-Please include the following in your ongoing
-performance analysis:
+Compare our current working copy against the original
+shared implementation using Git history and Git diff.
 
-1. Investigate retrieving resource creation timestamps
-   through existing Azure Resource Graph discovery
-   for both Virtual Machines and PostgreSQL Flexible
-   Servers.
+Identify the correct original baseline first.
+If the baseline cannot be established, report that.
 
-2. Verify the appropriate creation timestamp property
-   separately for each resource type.
+Provide a table containing:
 
-3. Avoid additional per-resource ARM API requests
-   wherever possible.
+1. File name
+2. Original functionality
+3. What we changed
+4. Why we changed it
+5. Mandatory or optional for our requirement
+6. Impact on existing daily collection
 
-4. Design resource-level historical eligibility using:
+STEP 2 - Answer these questions
 
-   effective_start_date =
-       max(requested_start_date, resource_creation_date)
+- Could the original framework perform the 30-day
+  backfill by changing only date parameters?
 
-5. Skip dates before verified resource creation.
+- Does the original implementation already support
+  duplicate prevention?
 
-6. Preserve collection for the resource creation day,
-   including partial-day metrics.
+- Which changes are genuinely required to support
+  historical backfill?
 
-7. If creation metadata is unavailable, retain the
-   full requested historical window.
+- Which changes are unnecessary for this assignment?
 
-8. Account for resource deletion and recreation
-   under the same resource ID.
+- Can we reuse the original resource discovery,
+  authentication and metrics collection functions?
 
-9. Preserve genuine API failures, authentication
-   failures and unexpected missing-data detection.
+- How does the current implementation handle existing
+  records, empty responses and failed API calls?
 
-10. Do not classify every empty response as successful.
+- Are the test destination changes isolated from the
+  original shared tables?
 
-11. Ensure one resource's historical availability
-    does not incorrectly determine the status of
-    an entire multi-resource batch.
+STEP 3 - Propose the final solution
 
-12. Preserve existing duplicate prevention,
-    restartability and daily collection behavior.
+Propose the simplest implementation using the existing
+framework with minimum necessary changes.
 
-13. Estimate performance improvements and identify
-    necessary unit tests.
+The final Databricks notebook should contain only
+four main cells:
 
-Do not modify any files yet.
-Provide findings and proposed changes first.
+Cell 1 - Authentication and configuration
+Cell 2 - Backfill dates and service selection
+Cell 3 - Execute VM and PostgreSQL backfill
+Cell 4 - Final validation and duplicate checks
+
+Keep all metric names configuration-driven.
+
+Do not introduce additional architecture,
+optimizations, new frameworks or unnecessary files.
+
+IMPORTANT:
+
+Do not modify any files.
+Do not revert any existing changes.
+Do not execute any backfill.
+Do not delete any data.
+Do not change any table destinations.
+
+First provide the comparison and proposed solution
+in simple English with exact file and function names.
