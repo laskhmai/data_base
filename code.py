@@ -1,11 +1,11 @@
-# Cell 14 - All active VM metrics backfill
+# Cell 13 - All active VM metrics backfill
 
 import os
 from core import pipeline
 from core.pipeline import run
 from pyspark.sql import functions as F
 
-# Load configuration
+# Step 1 - Load configuration
 cfg = pipeline._load_config(
     os.path.join(repo, "configs", "azure.yaml"),
     collector="inventory",
@@ -14,7 +14,7 @@ cfg = pipeline._load_config(
 
 CAT = "corporate_information_technology_raw_dev_000.cldcostop"
 
-# Verify test destinations
+# Step 2 - Verify test destinations
 assert pipeline._table_name(
     cfg, "metrics"
 ) == f"{CAT}.metrics_2"
@@ -23,7 +23,17 @@ assert pipeline._table_name(
     cfg, "metrics_log"
 ) == f"{CAT}.pipeline_run_log_metrics_test"
 
-# Select active VM metric names dynamically
+print("Test destinations verified")
+
+# Step 3 - Load active metrics configurations
+active_config = (
+    spark.table(f"{CAT}.metrics_config")
+    .filter(F.lower("source_cloud") == "azure")
+    .filter(F.lower("service_type").isin("vm", "postgresql"))
+    .filter(F.col("is_active") == True)
+)
+
+# Step 4 - Select active VM metrics dynamically
 vm_metric_names = [
     row["metric_name"]
     for row in active_config
@@ -35,7 +45,7 @@ vm_metric_names = [
 
 assert vm_metric_names, "No active VM metrics found"
 
-# Reuse previously verified VM
+# Step 5 - Reuse previously verified VM
 VM = "Microsoft.Compute/virtualMachines"
 
 assert RID.lower() == VERIFIED_RID.lower()
@@ -43,9 +53,9 @@ assert "/providers/microsoft.compute/virtualmachines/" in RID.lower()
 
 print("Selected VM:", RID.split("/")[-1])
 print("Active VM metrics:", vm_metric_names)
-print("Test destinations verified")
+print("Backfill dates: 2026-12-20 to 2026-12-22")
 
-# Execute all active VM metrics
+# Step 6 - Execute all active VM metrics
 vm_all_result = run(
     "azure",
     "metrics",
@@ -58,4 +68,5 @@ vm_all_result = run(
     output_dir="/tmp/cldcost_backfill"
 )
 
+# Step 7 - Display execution results
 print("VM all metrics result:", vm_all_result)
