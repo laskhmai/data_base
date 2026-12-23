@@ -1,72 +1,48 @@
-We executed your read-only VM discovery diagnostic
-notebook in Databricks DEV.
+We completed the live batch-level diagnostic in Databricks DEV.
 
-Actual live results:
+Results:
+Attempt 1: before=2515, listed=2517, after=2515
+Attempt 2: before=2523, listed=2522, after=2522
+Attempt 3: before=2520, listed=2519, after=2519
 
-Subscriptions: 196
-Batches: 4
-Page size: 1000
+All three attempts:
+- Zero duplicate rows
+- Cursor validation passed
+- No truncation detected
+- No premature pagination termination
 
-Type-only VM count: 5412
-Backfill-filtered VM count: 5392
+Between attempts 1 and 2:
+1 resource disappeared and 6 appeared.
 
-Provisioning state breakdown:
-Succeeded: 5173
-Updating: 202
-Creating: 35
-Failed: 20
-Deleting: 4
+Between attempts 2 and 3:
+9 resources disappeared and 6 appeared.
 
-Another resource-type query returned 5439 VMs.
+Disappeared resources were no longer found in
+Resource Graph during targeted lookup.
 
-Multiple count consistency checks reported MISMATCH.
+Proceed with a minimal backfill-only implementation
+that handles dynamic Azure inventory.
 
-The actual backfill discovery then failed with:
+Requirements:
+1. Preserve complete pagination and deduplication.
+2. Implement bounded retries per failed batch.
+3. Use distinct normalized resource IDs for validation.
+4. Handle demonstrated inventory changes without
+   requiring exact count equality across independent
+   queries when changes can be reconciled.
+5. Fail on actual pagination failures, truncation,
+   or unexplained missing eligible resources.
+6. Log discovery counts and discrepancies.
+7. No hardcoded VM counts or percentage tolerances.
+8. Keep daily collection and inventory behavior unchanged.
+9. Preserve existing duplicate prevention and test tables.
+10. Avoid unnecessary architectural changes.
 
-ResourceDiscoveryError:
-microsoft.compute/virtualmachines discovery incomplete
-in subscription batch 3/4:
-got 2813 resources, Resource Graph reports 2821.
+Run offline mocked regression tests.
 
-Yesterday, the same discovery returned 4972 VMs
-successfully.
+After implementation, provide a Databricks notebook
+cell for a controlled three-day backfill of one VM
+using Percentage CPU into metrics_2 and
+pipeline_run_log_metrics_test.
 
-Please investigate whether the current count
-validation assumes a static Azure inventory across
-multiple independent Resource Graph API calls.
-
-We need to distinguish between:
-
-1. Live resource creation and deletion.
-2. Provisioning-state changes during discovery.
-3. Pagination or cursor implementation issues.
-4. Resource Graph result truncation.
-5. Differences caused by deduplication.
-6. Differences between count and listing predicates.
-
-Review the existing search_all_resources pagination
-implementation and _discover_resources_kql.
-
-Provide a read-only diagnostic specifically for
-the failed subscription batch, including:
-
-- Count immediately before pagination
-- Number of rows returned per page
-- Unique resource ID count
-- Duplicate resource ID count
-- Cursor advancement validation
-- Count immediately after pagination
-- Bounded retry of the complete batch
-- Comparison of resource IDs between attempts
-
-Recommend a robust approach for handling dynamic
-resource inventories without silently accepting
-incomplete discovery.
-
-Do not simply remove the count validation.
-Do not introduce an arbitrary percentage tolerance.
-Do not modify framework files yet.
-Do not execute metrics ingestion.
-
-Review only and provide the root cause analysis
-and recommended solution.
+Do not execute live ingestion yourself.
