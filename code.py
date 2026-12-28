@@ -1,12 +1,1 @@
-display(
-    silver_df
-    .filter(F.col("aggregation") == "Average")
-    .select(
-        "metric_name",
-        "aggregation",
-        "hour_start",
-        "avg_value",
-        "p95_value"
-    )
-    .limit(20)
-)
+we now have the aggregated data in the metrics_silver_test table in Staging DEV. As discussed, I added an extra configuration column in the notebook and made the aggregation logic dynamic. For now, I’ve tested it with sample PostgreSQL and VM data.
