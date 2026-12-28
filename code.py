@@ -1,31 +1,56 @@
 %python
 
-# STEP 1 - Inspect existing metrics configuration
-# Read-only operation
-
 from pyspark.sql import functions as F
-
-spark.sql("""
-USE CATALOG corporate_information_technology_raw_dev_000
-""")
 
 SCHEMA = "corporate_information_technology_raw_dev_000.cldcostop"
 
+# Read existing configuration
 config_df = spark.table(f"{SCHEMA}.metrics_config")
 
-print("========== METRICS CONFIG SCHEMA ==========")
+# Select active PostgreSQL and VM configurations
+silver_config_df = (
+    config_df
+    .filter(
+        (F.col("is_active") == True) &
+        (F.lower(F.col("source_cloud")) == "azure") &
+        (F.lower(F.col("service_type")).isin("postgresql", "vm"))
+    )
+    .withColumn(
+        "silver_aggregations",
 
-config_df.printSchema()
+        F.when(
+            F.col("aggregation") == "Maximum",
+            F.lit("MAX,P95,COUNT")
+        )
 
-print("\n========== COLUMN NAMES ==========")
+        .when(
+            F.col("aggregation") == "Average",
+            F.lit("AVG,P95")
+        )
 
-for column in config_df.columns:
-    print(column)
+        .when(
+            F.col("aggregation") == "Total",
+            F.lit("SUM")
+        )
 
-print("\n========== TOTAL CONFIGURATIONS ==========")
+        .otherwise(F.lit(None).cast("string"))
+    )
+)
 
-print("Total records:", config_df.count())
+# Display new configuration
+display(
+    silver_config_df.select(
+        "service_type",
+        "metric_name",
+        "aggregation",
+        "granularity_iso",
+        "unit",
+        "silver_aggregations"
+    ).orderBy(
+        "service_type",
+        "metric_name",
+        "aggregation"
+    )
+)
 
-print("\n========== ALL CONFIGURATIONS ==========")
-
-display(config_df)
+print("Total configurations:", silver_config_df.count())
