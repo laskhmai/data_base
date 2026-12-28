@@ -1,18 +1,24 @@
-ALTER TABLE corporate_information_technology_raw_dev_000.cldcostop.metrics_config
-ADD COLUMNS (
-    silver_aggregations STRING
-);
+%python
 
+from pyspark.sql import functions as F
 
+SCHEMA = "corporate_information_technology_raw_dev_000.cldcostop"
 
-UPDATE corporate_information_technology_raw_dev_000.cldcostop.metrics_config
-SET silver_aggregations =
-    CASE
-        WHEN aggregation = 'Maximum' THEN 'MAX,P95,COUNT'
-        WHEN aggregation = 'Average' THEN 'AVG,P95'
-        WHEN aggregation = 'Total' THEN 'SUM'
-    END
-WHERE LOWER(service_type) IN ('vm', 'postgresql')
-  AND LOWER(source_cloud) = 'azure'
-  AND is_active = TRUE
-  AND silver_aggregations IS NULL;
+silver_config_df = (
+    spark.table(f"{SCHEMA}.metrics_config")
+    .filter(
+        F.col("is_active") &
+        F.col("silver_aggregations").isNotNull() &
+        (F.trim(F.col("silver_aggregations")) != "")
+    )
+)
+
+display(
+    silver_config_df.select(
+        "service_type",
+        "metric_name",
+        "aggregation",
+        "granularity_iso",
+        "silver_aggregations"
+    )
+)
