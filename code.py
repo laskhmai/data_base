@@ -1,65 +1,135 @@
 %python
 
 from pyspark.sql import functions as F
+import math
 
-# Silver DEV destination
-SILVER_SCHEMA = (
-    "corporate_information_technology_staging_dev_000.cldcostop"
+spark.conf.set("spark.sql.session.timeZone", "UTC")
+
+BRONZE_TABLE = (
+    "corporate_information_technology_raw_dev_000"
+    ".cldcostop.metrics_2"
 )
 
-SILVER_TABLE = f"{SILVER_SCHEMA}.metrics_silver_test"
-
-# Prepare aggregated data
-final_silver_df = (
-    silver_df
-    .withColumn("_ingest_utc", F.current_timestamp())
+SILVER_TABLE = (
+    "corporate_information_technology_staging_dev_000"
+    ".cldcostop.metrics_silver_test"
 )
 
-# Create and populate Silver Delta table
-(
-    final_silver_df.write
-    .format("delta")
-    .mode("errorifexists")
-    .saveAsTable(SILVER_TABLE)
-)
+# Select one metric and one hour
+METRIC = "active_connections"
+AGGREGATION = "Maximum"
 
-print("Silver aggregation table created successfully")
-print("Table name:", SILVER_TABLE)
+START_TIME = "2026-11-23 06:00:00"
+END_TIME = "2026-11-23 07:00:00"
 
-# Read saved results
-saved_df = spark.table(SILVER_TABLE)
-
-print("Total aggregated records:", saved_df.count())
-
-# Service-wise summary
-display(
-    saved_df
-    .groupBy("service_type")
-    .agg(
-        F.count("*").alias("total_records"),
-        F.countDistinct("resource_id").alias("resources"),
-        F.countDistinct("metric_name").alias("metrics"),
-        F.countDistinct("metric_date").alias("total_days"),
-        F.min("metric_date").alias("start_date"),
-        F.max("metric_date").alias("end_date")
+# Read one Silver record
+silver_sample = (
+    spark.table(SILVER_TABLE)
+    .filter(
+        (F.col("service_type") == "postgresql") &
+        (F.col("metric_name") == METRIC) &
+        (F.col("aggregation") == AGGREGATION) &
+        (F.col("granularity_iso") == "PT5M") &
+        (F.col("hour_start") == F.to_timestamp(F.lit(START_TIME)))
     )
 )
 
-# Display sample aggregated records
-display(
-    saved_df
+silver_row = silver_sample.first()
+
+assert silver_row is not None, "No Silver record found"
+
+RESOURCE_ID = silver_row["resource_id"]
+
+# Read corresponding Bronze records
+bronze_sample = (
+    spark.table(BRONZE_TABLE)
+    .filter(
+        (F.lower("resource_id") == RESOURCE_ID.lower()) &
+        (F.col("metric_name") == METRIC) &
+        (F.col("aggregation") == AGGREGATION) &
+        (F.col("granularity_iso") == "PT5M") &
+        (F.to_timestamp("metric_timestamp") >=
+            F.to_timestamp(F.lit(START_TIME))) &
+        (F.to_timestamp("metric_timestamp") <
+            F.to_timestamp(F.lit(END_TIME)))
+    )
     .select(
-        "service_type",
+        "metric_timestamp",
         "metric_name",
         "aggregation",
-        "granularity_iso",
-        "silver_granularity",
+        "metric_value"
+    )
+    .orderBy("metric_timestamp")
+)
+
+print("========== ORIGINAL BRONZE DATA ==========")
+
+display(bronze_sample)
+
+# Independent calculation using Python
+values = sorted([
+    float(row["metric_value"])
+    for row in bronze_sample.collect()
+    if row["metric_value"] is not None
+])
+
+assert values, "No Bronze values found"
+
+position = (len(values) - 1) * 0.95
+
+lower = math.floor(position)
+upper = math.ceil(position)
+
+p95 = (
+    values[lower] +
+    (values[upper] - values[lower]) *
+    (position - lower)
+)
+
+print("========== MANUAL CALCULATION ==========")
+
+print("Original values:", values)
+print("Maximum:", max(values))
+print("Minimum:", min(values))
+print("Average:", sum(values) / len(values))
+print("Sum:", sum(values))
+print("Count:", len(values))
+print("P95:", p95)
+
+print("========== SILVER TABLE RESULT ==========")
+
+display(
+    silver_sample.select(
+        "metric_name",
+        "aggregation",
         "hour_start",
+        "silver_aggregations",
         "avg_value",
         "max_value",
         "p95_value",
         "count_value",
         "sum_value"
     )
-    .limit(50)
 )
+
+print("========== COMPARISON ==========")
+
+checks = {
+    "MAX": (max(values), silver_row["max_value"]),
+    "P95": (p95, silver_row["p95_value"]),
+    "COUNT": (len(values), silver_row["count_value"])
+}
+
+for name, (expected, actual) in checks.items():
+
+    status = (
+        "PASS"
+        if actual is not None
+        and math.isclose(expected, actual, abs_tol=1e-9)
+        else "FAIL"
+    )
+
+    print(
+        f"{name} | Bronze calculated: {expected} "
+        f"| Silver: {actual} | {status}"
+    )
